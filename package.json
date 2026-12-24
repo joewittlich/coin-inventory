@@ -41,14 +41,6 @@
     },
     "win": {
       "target": "nsis"
-    },
-    "mac": {
-      "target": "dmg",
-      "category": "public.app-category.business"
-    },
-    "linux": {
-      "target": "AppImage",
-      "category": "Office"
     }
   },
   "allowScripts": {
