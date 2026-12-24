@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { sample } from "../shared/test-fixtures";
 import { ContractHarness, runDeskContract } from "../shared/desk-contract";
 import { WebDesk } from "./browser-desk";
-import { MemoryStorage } from "./storage";
+import { DeskStorage, MemoryStorage } from "./storage";
 
 function webdemoHarnessFactory(): () => Promise<ContractHarness> {
   const storage = new MemoryStorage();
@@ -29,4 +29,30 @@ test("webdemo WebDesk: missing attachment blob fails read with a clear message",
   const attachment = await desk.addAttachment(coin.id, "obverse", "photo.png", png);
   await storage.deleteBlob(attachment.storedName);
   await assert.rejects(() => desk.readAttachment(attachment.id), /missing/);
+});
+
+test("webdemo upgrades a version-one document and persists the new profile", async () => {
+  const storage = new MemoryStorage();
+  const first = await WebDesk.open(storage);
+  await first.saveCoin(null, sample());
+  const document = await storage.load();
+  assert.ok(document);
+  const { profile: _profile, schemaVersion: _version, ...data } = document;
+  let legacy = true;
+  const upgrade: DeskStorage = {
+    load: async () => legacy ? { ...data, schemaVersion: 1 } : storage.load(),
+    save: async value => { await storage.save(value); legacy = false; },
+    putBlob: (name, blob) => storage.putBlob(name, blob),
+    getBlob: name => storage.getBlob(name),
+    deleteBlob: name => storage.deleteBlob(name),
+    clear: () => storage.clear()
+  };
+  const migrated = await WebDesk.open(upgrade);
+  assert.equal(migrated.coin(1).name, "Crispus");
+  assert.equal(migrated.profile().ticketTemplate, null);
+  assert.equal((await storage.load())?.schemaVersion, 2);
+  assert.equal((await WebDesk.open(storage)).snapshot().coins.length, 1);
+  const payload = migrated.exportPayload();
+  assert.equal(payload.schema, "coin-dealer-private/v2");
+  assert.deepEqual(payload.profile, migrated.profile());
 });

@@ -44,6 +44,13 @@ export function validateSettings(value: unknown): Settings {
 
 export function validateCoin(value: unknown): CoinInput {
   const r = record(value);
+  const customValues: Record<string, string> = {};
+  if (r.customValues !== undefined) {
+    for (const [key, value] of Object.entries(record(r.customValues))) {
+      if (!/^custom-[a-f0-9-]{36}$/.test(key)) throw new Error("Invalid custom field ID.");
+      customValues[key] = text(value, "Custom field");
+    }
+  }
   const series = SERIES.find(s => s === r.series);
   if (!series) throw new Error("Select a valid coin series.");
   const confidence = r.confidence;
@@ -73,7 +80,8 @@ export function validateCoin(value: unknown): CoinInput {
     notes: text(r.notes, "Notes"), source: text(r.source, "Auction / source"), auctionLot: text(r.auctionLot, "Lot / invoice reference"),
     purchasePrice: money(r.purchasePrice, "Hammer / purchase price"), buyerPremium: money(r.buyerPremium, "Buyer premium"),
     shipping: money(r.shipping, "Shipping"), tax: money(r.tax, "Tax"), desiredNet: money(r.desiredNet, "Desired net proceeds"),
-    platform: text(r.platform, "Platform", true), feeBps: bps(r.feeBps), fixedFee: money(r.fixedFee, "Fixed fee")
+    platform: text(r.platform, "Platform", true), feeBps: bps(r.feeBps), fixedFee: money(r.fixedFee, "Fixed fee"),
+    customValues
   };
 }
 

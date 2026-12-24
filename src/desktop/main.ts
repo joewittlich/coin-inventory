@@ -33,6 +33,7 @@ function registerHandlers(): void {
   handle("desk:save-coin", (key, input) => store.saveCoin(key === null ? null : id(key), input));
   handle("desk:sell-coin", (key, input) => store.sellCoin(id(key), input));
   handle("desk:settings", settings => store.saveSettings(settings));
+  handle("desk:profile", profile => store.saveProfile(profile));
   handle("desk:add-attachment", async (key, kind) => {
     const coinId = id(key);
     store.coin(coinId);
@@ -75,8 +76,8 @@ function registerHandlers(): void {
         (attachmentRelative !== ".." && !attachmentRelative.startsWith(".." + path.sep) && !path.isAbsolute(attachmentRelative)))
       throw new Error("Export cannot overwrite the database or managed attachments.");
     const snapshot = store.snapshot();
-    writeFileSync(picked.filePath, JSON.stringify({ schema: "coin-dealer-private/v1", exportedAt: new Date().toISOString(),
-      settings: snapshot.settings, coins: snapshot.coins, attachments: snapshot.attachments }, null, 2));
+    writeFileSync(picked.filePath, JSON.stringify({ schema: "coin-dealer-private/v2", exportedAt: new Date().toISOString(),
+      settings: snapshot.settings, profile: snapshot.profile, coins: snapshot.coins, attachments: snapshot.attachments }, null, 2));
     return picked.filePath;
   });
 }
@@ -92,7 +93,7 @@ function createWindow(): void {
   window.webContents.on("will-prevent-unload", event => {
     const choice = dialog.showMessageBoxSync(window, {
       type: "warning", buttons: ["Stay", "Discard and close"], defaultId: 0, cancelId: 0,
-      message: "This coin has unsaved changes.", detail: "Save the record before closing to keep your changes."
+      message: "You have unsaved changes.", detail: "Save your changes before closing to keep them."
     });
     if (choice === 1) event.preventDefault();
   });

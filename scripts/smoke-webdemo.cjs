@@ -36,8 +36,31 @@ function serve() {
     page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
 
     await page.goto(url);
-    assert.equal(await page.locator("#demo-banner").isVisible(), true);
+    await page.locator("#demo-banner").waitFor({ state: "visible" });
 
+    await page.locator("#profile-nav").click();
+    const nameRow = page.locator('#profile-builtins .profile-row[data-id="name"]');
+    await nameRow.locator('[data-field="label"]').fill("Issuer");
+    await page.locator('#profile-builtins .profile-row[data-id="mintmark"] [data-field="visible"]').uncheck();
+    const ids = {};
+    for (const [type, name] of [["text", "Collection"], ["date", "Inspected"], ["number", "Reference number"], ["dropdown", "Grade"]]) {
+      await page.locator("#profile-add-type").selectOption(type);
+      await page.locator("#profile-add").click();
+      const row = page.locator("#profile-custom .profile-row").last();
+      ids[type] = await row.getAttribute("data-id");
+      await row.locator('[data-field="label"]').fill(name);
+      if (type === "text") await row.locator('[data-field="public"]').check();
+      if (type === "dropdown") await row.locator('[data-field="options"]').fill("Fine\nGood");
+    }
+    await page.locator("#ticket-default").uncheck();
+    await page.locator("#ticket-template").fill("Issuer: {{name}}\nCollection: ");
+    await page.locator("#ticket-field").selectOption(ids.text);
+    await page.locator("#ticket-insert").click();
+    assert.ok((await page.locator("#ticket-template").inputValue()).includes(`{{${ids.text}}}`));
+    await page.locator('#profile-form button[type="submit"]').click();
+    await page.getByText("Profile and ticket saved.").waitFor();
+
+    await page.locator("#inventory-nav").click();
     await page.locator("#add-btn").click();
     await page.locator('[name="name"]').fill("Crispus");
     await page.locator('[name="title"]').fill("Caesar");
@@ -48,6 +71,13 @@ function serve() {
     await page.locator('[name="desiredNet"]').fill("180.00");
     await page.locator('[name="feeBps"]').fill("12.50");
     await page.locator('[name="fixedFee"]').fill("0.30");
+    assert.equal(await page.locator('[name="mintmark"]').count(), 0);
+    assert.equal(await page.getByLabel("Issuer", { exact: true }).count(), 1);
+    await page.locator(`[name="${ids.text}"]`).fill("Cabinet A");
+    await page.locator(`[name="${ids.date}"]`).fill("2025-02-28");
+    await page.locator(`[name="${ids.number}"]`).fill("-1.25");
+    await page.locator(`[name="${ids.dropdown}"]`).selectOption("Fine");
+    assert.equal(await page.locator("#flip-preview").textContent(), "Issuer: Crispus\nCollection: Cabinet A");
     await page.locator("#save-coin").click();
     assert.equal(await page.locator("#review-dialog").isVisible(), true);
     await page.locator("#review-confirm").click();
@@ -76,8 +106,20 @@ function serve() {
     await page.locator("#sale-confirm-save").click();
     await page.locator("#sale-detail").waitFor({ state: "visible" });
     assert.ok((await page.locator("#sale-detail").textContent()).includes("Test buyer"));
+    const soldBefore = (await page.evaluate(() => window.desk.snapshot())).value.coins[0];
+    await page.locator("#profile-nav").click();
+    await page.locator("#ticket-template").fill(`Sold: {{name}} / {{${ids.text}}}`);
+    await page.locator('#profile-form button[type="submit"]').click();
+    await page.waitForFunction(() => document.body.getAttribute("aria-busy") === null);
     await page.locator("#inventory-nav").click();
     await page.locator("#inventory-rows .badge.sold").waitFor();
+    await page.locator("#inventory-rows button.coin-link").first().click();
+    assert.equal(await page.locator("#flip-preview").textContent(), "Sold: Crispus / Cabinet A");
+    assert.deepEqual((await page.evaluate(() => window.desk.snapshot())).value.coins[0], soldBefore);
+    await page.emulateMedia({ media: "print" });
+    assert.equal(await page.locator("#flip-preview").isVisible(), true);
+    assert.equal(await page.locator("#demo-banner").isVisible(), false);
+    await page.emulateMedia({ media: "screen" });
 
     const reloaded = page.waitForEvent("load");
     page.once("dialog", dialog => dialog.accept());

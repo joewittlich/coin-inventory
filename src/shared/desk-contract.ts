@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Attachment, AttachmentKind, Coin, Platform, Settings, Snapshot } from "./types";
+import { Attachment, AttachmentKind, Coin, Platform, Profile, Settings, Snapshot } from "./types";
+import { profileFlip } from "./profile";
 import { sample } from "./test-fixtures";
 
 // Parameterised behavioural contract for a desk backend. The desktop SQLite
@@ -13,6 +14,7 @@ export interface ContractDesk {
   saveCoin(id: number | null, input: unknown): Coin | Promise<Coin>;
   sellCoin(id: number, input: unknown): Coin | Promise<Coin>;
   saveSettings(value: unknown): Settings | Promise<Settings>;
+  saveProfile(value: unknown): Profile | Promise<Profile>;
   addAttachment(coinId: number, kind: AttachmentKind, filename: string, bytes: Uint8Array): Attachment | Promise<Attachment>;
   readAttachment(id: number): Uint8Array | Promise<Uint8Array>;
 }
@@ -100,6 +102,54 @@ export function runDeskContract(label: string, create: () => Promise<ContractHar
       assert.equal(sold.sale?.customerName, "Optional buyer");
       await expectError(() => desk.sellCoin(purchased.id, SALE), /already/);
       await expectError(() => desk.saveCoin(purchased.id, sample()), /locked/);
+    } finally { await harness.cleanup(); }
+  });
+
+  t("profile and custom values survive edits, sales and restarts without changing sold records", async () => {
+    let harness = await create();
+    try {
+      const desk = harness.desk;
+      const profile = (await desk.snapshot()).profile;
+      const id = "custom-11111111-1111-4111-8111-111111111111";
+      const dateId = "custom-22222222-2222-4222-8222-222222222222";
+      const numberId = "custom-33333333-3333-4333-8333-333333333333";
+      const choiceId = "custom-44444444-4444-4444-8444-444444444444";
+      profile.customFields.push(
+        { id, label: "Collection", type: "text", visible: true, public: true, options: [] },
+        { id: dateId, label: "Date", type: "date", visible: true, public: false, options: [] },
+        { id: numberId, label: "Number", type: "number", visible: true, public: false, options: [] },
+        { id: choiceId, label: "Grade", type: "dropdown", visible: true, public: false, options: ["Fine", "Good"] }
+      );
+      profile.ticketTemplate = `{{name}}\n{{${id}}}`;
+      await desk.saveProfile(profile);
+      const customValues = { [id]: "Cabinet A", [dateId]: "2025-02-28", [numberId]: "-1.25", [choiceId]: "Fine" };
+      await expectError(() => desk.saveCoin(null, { ...sample(), customValues: { [dateId]: "2025-02-30" } }), /valid date/);
+      await expectError(() => desk.saveCoin(null, { ...sample(), customValues: { [numberId]: "NaN" } }), /number/);
+      await expectError(() => desk.saveCoin(null, { ...sample(), customValues: { [choiceId]: "Unknown" } }), /dropdown/);
+      const coin = await desk.saveCoin(null, { ...sample(), customValues });
+      assert.equal(profileFlip(coin, profile), "Crispus\nCabinet A");
+      const hidden = structuredClone(profile);
+      hidden.customFields[0]!.visible = false;
+      hidden.customFields[0]!.label = "Cabinet";
+      hidden.customFields[3]!.options = ["Good"];
+      await desk.saveProfile(hidden);
+      const edited = await desk.saveCoin(coin.id, { ...coin, customValues: { [choiceId]: "Fine" } });
+      assert.deepEqual(edited.customValues, customValues);
+      const sold = await desk.sellCoin(coin.id, SALE);
+      const changed = structuredClone(hidden);
+      changed.ticketTemplate = `Sold: {{name}} / {{${id}}}`;
+      await desk.saveProfile(changed);
+      assert.deepEqual(await desk.coin(coin.id), sold);
+      assert.equal(profileFlip(await desk.coin(coin.id), changed), "Sold: Crispus / Cabinet A");
+      await expectError(() => desk.saveCoin(coin.id, { ...coin, customValues: {} }), /locked/);
+      await expectError(() => desk.saveProfile({ ...changed, customFields: changed.customFields.slice(1) }), /cannot be deleted/);
+      const badType = structuredClone(changed);
+      badType.customFields[0]!.type = "number";
+      await expectError(() => desk.saveProfile(badType), /type cannot be changed/);
+      harness = await harness.reopen();
+      const snapshot = await harness.desk.snapshot();
+      assert.deepEqual(snapshot.profile, changed);
+      assert.deepEqual(snapshot.coins[0], sold);
     } finally { await harness.cleanup(); }
   });
 

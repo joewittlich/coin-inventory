@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { costOf, feeFor, flipFor, listingPrice, validateCoin, validateSettings } from "./domain";
 import { sample } from "./test-fixtures";
+import { defaultProfile, profileFlip, validateProfile } from "./profile";
 
 test("listing price reaches net target and no lower cent does, including boundary rounding", () => {
   for (const target of [0, 1, 99, 100, 18000, 100_000_000_000]) {
@@ -32,6 +33,25 @@ test("public flip has eight lines, Republican exception has nine, and private da
   const republican = flipFor({ ...sample(), name: "Appius Claudius Pulcher", title: "Moneyer", obverse: "Head\nwith helmet" });
   assert.equal(republican.split("\n").length, 9);
   assert.equal(republican.split("\n")[0], "Roman Republic");
+});
+
+test("custom tickets preserve lines and reject private or unknown fields", () => {
+  const profile = defaultProfile();
+  assert.equal(profileFlip(sample(), profile), flipFor(sample()));
+  profile.ticketTemplate = "  {{name}}\n{{mint}}: {{obverse}}\n{{denomination}}  ";
+  const checked = validateProfile(profile);
+  assert.equal(profileFlip({ ...sample(), obverse: "one\ntwo", mint: "" }, checked), "  Crispus\n?: one two\nAE3 Nummus  ");
+  assert.equal(profileFlip({ ...sample(), stockNumber: "CD-0001" }, validateProfile({ ...profile, ticketTemplate: "{{stockNumber}}" })), "CD-0001");
+  assert.equal(profileFlip(sample(), validateProfile({ ...profile, ticketTemplate: "{{stockNumber}}" })), "?");
+  assert.throws(() => validateProfile({ ...profile, ticketTemplate: "{{notes}}" }), /private/);
+  assert.throws(() => validateProfile({ ...profile, ticketTemplate: "{{customerName}}" }), /private/);
+  assert.throws(() => validateProfile({ ...profile, ticketTemplate: "{{name" }), /placeholder/);
+  const fieldId = "custom-66666666-6666-4666-8666-666666666666";
+  profile.customFields.push({ id: fieldId, label: "Private", type: "text", visible: true, public: false, options: [] });
+  assert.throws(() => validateProfile({ ...profile, ticketTemplate: `{{${fieldId}}}` }), /private/);
+  const changed = structuredClone(profile);
+  changed.builtins.find(field => field.id === "title")!.visible = false;
+  assert.throws(() => validateProfile(changed), /cannot be hidden/);
 });
 
 test("validation rejects bad dates, unknown ranks, unsupported currencies and invalid money", () => {

@@ -14,6 +14,7 @@
     <nav aria-label="Main navigation">
       <button id="inventory-nav" class="nav active">Inventory</button>
       <button id="new-nav" class="nav">+ New coin</button>
+      <button id="profile-nav" class="nav">Profile &amp; ticket</button>
       <button id="settings-nav" class="nav">Platform &amp; settings</button>
     </nav>
     <div class="aside-bottom"><span class="offline-dot"></span> Local &amp; offline<br><small>No AI or cloud uploads</small></div>
@@ -41,10 +42,29 @@
         <div class="form-actions"><button type="button" id="cancel-edit">Back to inventory</button><button type="submit" id="save-coin" class="primary">Review &amp; save</button><button type="button" id="sell-btn" class="accent" hidden>Record sale</button></div>
       </form>
       <div class="detail-side">
-        <section class="panel"><h3>Public flip preview</h3><p class="muted">No prices, source, customer details or private notes.</p><pre id="flip-preview"></pre><button id="print-flip" type="button">Print flip</button></section>
+        <section class="panel"><h3>Public flip preview</h3><p class="muted">Only public fields are available. Review values and fixed text before printing.</p><pre id="flip-preview"></pre><button id="print-flip" type="button">Print flip</button></section>
         <section class="panel"><h3>Photos &amp; invoice</h3><p class="muted" id="attachment-help">Save the coin before adding files. Photos are optional.</p><div id="attachment-actions"><button data-kind="obverse">+ Obverse</button><button data-kind="reverse">+ Reverse</button><button data-kind="invoice">+ Invoice</button><button data-kind="other">+ Other</button></div><div id="attachments"></div></section>
         <section id="sale-detail" class="panel" hidden></section>
       </div></div>
+    </section>
+    <section id="profile-view" class="panel profile-panel" hidden>
+      <h3>Inventory profile</h3>
+      <p class="muted">Rename and reorder fields within each section. Hide optional fields without deleting their values. Required business fields stay visible.</p>
+      <form id="profile-form">
+        <div id="profile-builtins"></div>
+        <h3>Custom fields</h3>
+        <p class="muted">Custom fields are private unless marked public. Hide a field to retain its existing values without showing it on the coin form.</p>
+        <div id="profile-custom"></div>
+        <div class="profile-actions"><label>New field type <select id="profile-add-type"><option value="text">Text</option><option value="textarea">Long text</option><option value="date">Date</option><option value="number">Number</option><option value="dropdown">Dropdown</option></select></label><button id="profile-add" type="button">Add field</button></div>
+        <h3>Public flip ticket</h3>
+        <p class="muted">Only public fields can be inserted. Changes apply to all coins, including sold coins. Review the preview before printing.</p>
+        <label class="check"><input id="ticket-default" type="checkbox"> Use the original standard / Roman Republic format</label>
+        <label>Ticket lines <textarea id="ticket-template" rows="8"></textarea></label>
+        <div class="profile-actions"><label>Public field <select id="ticket-field"></select></label><button id="ticket-insert" type="button">Insert field</button></div>
+        <p class="muted">Blank field values appear as ?. Line breaks inside a field become spaces.</p>
+        <pre id="ticket-preview" aria-live="polite"></pre>
+        <button class="primary" type="submit">Save profile</button>
+      </form>
     </section>
     <section id="settings-view" class="panel settings-panel" hidden>
       <h3>Default sale platform</h3><p class="muted">Defaults apply to new coins only. Existing coins and completed sales retain their own fee snapshots.</p>

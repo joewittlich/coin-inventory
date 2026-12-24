@@ -1,10 +1,11 @@
 import { validateCoin, validateSale, validateSettings } from "../shared/domain";
+import { defaultProfile, validateCustomValues, validateProfile } from "../shared/profile";
 import {
   DEFAULT_SETTINGS, DESK_SCHEMA_VERSION, assertCoinEditable, assertEditStatusAllowed, assertNewCoinAllowed,
   assertSaleDateAfterReceipt, assertSettingsChange, assertSellable, attachmentStoredName, buildSale, prepareAttachment,
   stockNumberFor
 } from "../shared/desk-core";
-import { Attachment, AttachmentKind, Coin, CoinRecord, DeskDocument, Settings, Snapshot } from "../shared/types";
+import { Attachment, AttachmentKind, Coin, CoinRecord, DeskDocument, Profile, Settings, Snapshot } from "../shared/types";
 import { DeskStorage } from "./storage";
 
 // Browser desk for the GitHub Pages demo: same DeskAPI contract and shared
@@ -18,13 +19,19 @@ export class WebDesk {
     const loaded = await storage.load();
     if (!loaded) {
       const fresh: DeskDocument = {
-        schemaVersion: DESK_SCHEMA_VERSION, settings: { ...DEFAULT_SETTINGS }, coins: [], attachments: [],
+        schemaVersion: DESK_SCHEMA_VERSION, settings: { ...DEFAULT_SETTINGS }, profile: defaultProfile(), coins: [], attachments: [],
         nextCoinId: 1, nextAttachmentId: 1
       };
       await storage.save(fresh);
       return new WebDesk(storage, fresh);
     }
+    if (loaded.schemaVersion === 1) {
+      const migrated: DeskDocument = { ...loaded, schemaVersion: DESK_SCHEMA_VERSION, profile: defaultProfile() };
+      await storage.save(migrated);
+      return new WebDesk(storage, migrated);
+    }
     if (loaded.schemaVersion !== DESK_SCHEMA_VERSION) throw new Error("This database requires a newer version of Coin Dealer Desk.");
+    validateProfile(loaded.profile);
     return new WebDesk(storage, loaded);
   }
 
@@ -47,6 +54,18 @@ export class WebDesk {
     return validateSettings(this.document.settings);
   }
 
+  profile(): Profile {
+    return validateProfile(this.document.profile);
+  }
+
+  async saveProfile(value: unknown): Promise<Profile> {
+    const profile = validateProfile(value, this.profile());
+    const previous = this.document.profile;
+    this.document.profile = profile;
+    try { await this.commit(); } catch (error) { this.document.profile = previous; throw error; }
+    return this.profile();
+  }
+
   coin(id: number): Coin {
     if (!Number.isSafeInteger(id) || id < 1) throw new Error("Invalid stock ID.");
     return this.toCoin(this.record(id));
@@ -55,7 +74,7 @@ export class WebDesk {
   snapshot(): Snapshot {
     const coins = [...this.document.coins].sort((a, b) => b.id - a.id).map(record => this.toCoin(record));
     const attachments = [...this.document.attachments].sort((a, b) => a.id - b.id).map(attachment => ({ ...attachment }));
-    return { settings: this.settings(), coins, attachments, dataPath: "Browser storage (IndexedDB — this browser only)", platform: "webdemo" };
+    return { settings: this.settings(), profile: this.profile(), coins, attachments, dataPath: "Browser storage (IndexedDB — this browser only)", platform: "webdemo" };
   }
 
   async saveSettings(value: unknown): Promise<Settings> {
@@ -70,6 +89,7 @@ export class WebDesk {
     const input = validateCoin(value);
     const now = new Date().toISOString();
     if (id === null) {
+      input.customValues = validateCustomValues(input.customValues, this.profile());
       assertNewCoinAllowed(input);
       const newId = this.document.nextCoinId;
       const record: CoinRecord = { id: newId, stockNumber: stockNumberFor(newId), data: input, sale: null, createdAt: now, updatedAt: now };
@@ -87,6 +107,7 @@ export class WebDesk {
     const existing = this.coin(id);
     assertCoinEditable(existing);
     assertEditStatusAllowed(input);
+    input.customValues = validateCustomValues(input.customValues, this.profile(), existing.customValues);
     const record = this.record(id);
     const previous = { data: record.data, updatedAt: record.updatedAt };
     record.data = input;
@@ -180,8 +201,8 @@ export class WebDesk {
 
   exportPayload(): Record<string, unknown> {
     const snapshot = this.snapshot();
-    return { schema: "coin-dealer-private/v1", exportedAt: new Date().toISOString(),
-      settings: snapshot.settings, coins: snapshot.coins, attachments: snapshot.attachments };
+    return { schema: "coin-dealer-private/v2", exportedAt: new Date().toISOString(),
+      settings: snapshot.settings, profile: snapshot.profile, coins: snapshot.coins, attachments: snapshot.attachments };
   }
 }
 

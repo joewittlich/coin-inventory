@@ -46,6 +46,7 @@ function buildApi(desk: WebDesk): DeskAPI {
     saveCoin: (id, input) => toResult(() => desk.saveCoin(id, input)),
     sellCoin: (id, input) => toResult(() => desk.sellCoin(id, input)),
     saveSettings: settings => toResult(() => desk.saveSettings(settings)),
+    saveProfile: profile => toResult(() => desk.saveProfile(profile)),
     addAttachment: (id, kind) => toResult(async () => {
       const file = await pickFile(kind);
       if (!file) return false;

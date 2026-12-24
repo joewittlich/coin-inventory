@@ -2,8 +2,9 @@ import { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { Attachment, AttachmentKind, Coin, Settings, Snapshot } from "../shared/types";
+import { Attachment, AttachmentKind, Coin, Profile, Settings, Snapshot } from "../shared/types";
 import { validateCoin, validateSale, validateSettings } from "../shared/domain";
+import { defaultProfile, validateCustomValues, validateProfile } from "../shared/profile";
 import {
   DEFAULT_SETTINGS, assertCoinEditable, assertEditStatusAllowed, assertNewCoinAllowed, assertSaleDateAfterReceipt,
   assertSettingsChange, assertSellable, attachmentStoredName, buildSale, prepareAttachment, resolveAttachmentKind,
@@ -24,23 +25,38 @@ export class Store {
     mkdirSync(this.attachmentsPath, { recursive: true });
     this.databasePath = path.join(dataPath, "dealer.sqlite");
     this.db = new DatabaseSync(this.databasePath);
-    this.db.exec("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;");
-    const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-    if (version !== 0 && version !== 1) throw new Error("This database requires a newer version of Coin Dealer Desk.");
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS coins (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, stock_number TEXT UNIQUE,
-        data TEXT NOT NULL, sale TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS attachments (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, coin_id INTEGER NOT NULL REFERENCES coins(id),
-        kind TEXT NOT NULL, original_name TEXT NOT NULL, stored_name TEXT UNIQUE NOT NULL, mime TEXT NOT NULL
-      );
-      PRAGMA user_version=1;
-    `);
-    this.db.prepare("INSERT OR IGNORE INTO settings(id,data) VALUES(1,?)").run(JSON.stringify(DEFAULT_SETTINGS));
-    this.verify();
+    try {
+      this.db.exec("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;");
+      const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
+      if (version !== 0 && version !== 1 && version !== 2) throw new Error("This database requires a newer version of Coin Dealer Desk.");
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS coins (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, stock_number TEXT UNIQUE,
+            data TEXT NOT NULL, sale TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS attachments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, coin_id INTEGER NOT NULL REFERENCES coins(id),
+            kind TEXT NOT NULL, original_name TEXT NOT NULL, stored_name TEXT UNIQUE NOT NULL, mime TEXT NOT NULL
+          );
+        `);
+        this.db.prepare("INSERT OR IGNORE INTO settings(id,data) VALUES(1,?)").run(JSON.stringify(DEFAULT_SETTINGS));
+        if (version !== 2) {
+          this.db.exec("CREATE TABLE IF NOT EXISTS profile (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)");
+          this.db.prepare("INSERT OR IGNORE INTO profile(id,data) VALUES(1,?)").run(JSON.stringify(defaultProfile()));
+        }
+        this.db.exec("PRAGMA user_version=2; COMMIT;");
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+      this.verify();
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
   }
 
   close(): void { this.db.close(); }
@@ -48,6 +64,7 @@ export class Store {
   private verify(): void {
     if (this.db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok") throw new Error("Database integrity check failed. Restore a verified backup.");
     this.settings();
+    this.profile();
   }
 
   private hasStock(): boolean {
@@ -67,6 +84,18 @@ export class Store {
     return settings;
   }
 
+  profile(): Profile {
+    const row = this.db.prepare("SELECT data FROM profile WHERE id=1").get();
+    if (!row || typeof row.data !== "string") throw new Error("Profile is missing.");
+    return validateProfile(JSON.parse(row.data));
+  }
+
+  saveProfile(value: unknown): Profile {
+    const profile = validateProfile(value, this.profile());
+    this.db.prepare("UPDATE profile SET data=? WHERE id=1").run(JSON.stringify(profile));
+    return profile;
+  }
+
   private decode(row: CoinRow): Coin {
     return { ...validateCoin(JSON.parse(row.data)), id: row.id, stockNumber: row.stock_number,
       createdAt: row.created_at, updatedAt: row.updated_at, sale: row.sale ? JSON.parse(row.sale) : null };
@@ -82,13 +111,14 @@ export class Store {
   snapshot(): Snapshot {
     const coins = (this.db.prepare("SELECT * FROM coins ORDER BY id DESC").all() as CoinRow[]).map(r => this.decode(r));
     const attachments = (this.db.prepare("SELECT * FROM attachments ORDER BY id").all() as AttachmentRow[]).map(r => this.decodeAttachment(r));
-    return { settings: this.settings(), coins, attachments, dataPath: this.dataPath, platform: "desktop" };
+    return { settings: this.settings(), profile: this.profile(), coins, attachments, dataPath: this.dataPath, platform: "desktop" };
   }
 
   saveCoin(id: number | null, value: unknown): Coin {
     const input = validateCoin(value);
     const now = new Date().toISOString();
     if (id === null) {
+      input.customValues = validateCustomValues(input.customValues, this.profile());
       assertNewCoinAllowed(input);
       this.db.exec("BEGIN IMMEDIATE");
       try {
@@ -107,6 +137,7 @@ export class Store {
     const existing = this.coin(id);
     assertCoinEditable(existing);
     assertEditStatusAllowed(input);
+    input.customValues = validateCustomValues(input.customValues, this.profile(), existing.customValues);
     this.db.prepare("UPDATE coins SET data=?,updated_at=? WHERE id=?").run(JSON.stringify(input), now, id);
     return this.coin(id);
   }
