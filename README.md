@@ -1,6 +1,7 @@
 # Coin Dealer Desk
 
-A local-first, cross-platform Electron desktop app for an individual coin dealer.
+A local-first Electron desktop app for an individual coin dealer, currently built
+for Windows. Linux support is planned for a later release; macOS is not supported.
 No account, server, subscription, AI API key, or internet connection is needed to use it.
 The existing accession workbook and companion enrichment workflow are untouched.
 
@@ -58,10 +59,11 @@ npm run package
 npm run dist
 ```
 
-`package` produces an unpacked application in `release`. `dist` builds the host
-platform's installer: Windows NSIS, macOS DMG, or Linux AppImage. Build and validate
-each platform on that platform. Distribution to other people should use code signing
-(not configured here); unsigned apps may trigger operating-system warnings.
+`package` produces an unpacked application in `release`. `dist` builds the Windows
+NSIS installer. Linux AppImage packaging is planned for a later release; macOS is
+not supported. Validate each build on the platform it targets. Distribution to other
+people should use code signing (not configured here); unsigned apps may trigger
+operating-system warnings.
 The manifest overrides vulnerable transitive build-tool versions of minimatch,
 semver and tar with patched releases. Revalidate packaging when updating the toolchain.
 
