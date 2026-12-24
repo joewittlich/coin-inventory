@@ -4,7 +4,8 @@
 so anyone with the link can try the real dealer workflow (intake → receipt → pricing → sale →
 flip preview) without installing anything.
 
-**Status:** Proposal — not yet started.
+**Status:** Phases 1–4 implemented on `features`; Phase 5 blocked on Q6.4 (deploy trigger)
+and the one-time Pages repo setting; Phase 6 pending deploy.
 **Owner:** Joe Wittlich
 **Target branch:** `features` (merged to `main` via PR; Pages deploys from `main`)
 
@@ -92,6 +93,7 @@ src/
     idb-storage.test.ts   NEW: round-trip / id allocation (fake-indexeddb)
     sample-data.ts        NEW: seed coins for "Load sample data"
 scripts/
+  clean.cjs               NEW: removes dist/ and dist-webdemo/ before builds
   copy-ui.cjs             esbuild shared/ui/renderer.ts -> dist/desktop/renderer.js (+ html/css)
   build-webdemo.cjs           NEW: esbuild webdemo/entry.ts -> dist-webdemo/renderer.js (+ html/css)
   smoke.cjs/smoke-entry.cjs  desktop smoke (paths updated to dist/desktop)
@@ -235,8 +237,9 @@ separate commits — recommend separate PRs for Phase 1 (touches desktop) and Ph
 ### Phase 4 — Web build + tests in CI
 - `scripts/build-webdemo.cjs`: esbuild `src/webdemo/entry.ts` (platform browser) -> `dist-webdemo/renderer.js`
   (bundles shared + webdemo zones), copy `src/shared/ui/index.html` and `styles.css`.
-- `package.json`: `build:webdemo`, `test:webdemo`; `npm test` runs every unit suite
-  (`node --test "dist/**/*.test.js"`) — desktop, webdemo, shared and boundary tests.
+- `package.json`: `build:webdemo`, `test:webdemo`; `npm test` runs the explicit compiled
+  test list — `dist/shared/{domain,desk-core,boundaries}.test.js`,
+  `dist/desktop/store.test.js`, `dist/webdemo/{browser-desk,idb-storage}.test.js`.
 - `scripts/smoke-webdemo.cjs`: serve `dist-webdemo/` on an ephemeral local port, Playwright Chromium:
   add coin → confirm → `CD-0001` appears → add photo → reload → data still there → record sale
   → sold badge; assert zero console errors and zero CSP violations.
