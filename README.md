@@ -1,0 +1,172 @@
+# Coin Dealer Desk
+
+A local-first, cross-platform Electron desktop app for an individual coin dealer.
+No account, server, subscription, AI API key, or internet connection is needed to use it.
+The existing accession workbook and companion enrichment workflow are untouched.
+
+## Setup
+
+1. Install Node.js 24 or newer and npm.
+2. Open a terminal in the repository directory.
+3. Install the project dependencies:
+
+   ```powershell
+   npm install
+   ```
+
+4. Start the desktop app:
+
+   ```powershell
+   npm start
+   ```
+
+`npm start` compiles the TypeScript and UI files, then launches Electron using
+temporary development output in `dist`. The app stores its local database and
+attachments in Electron's per-user application-data directory.
+
+If npm reports that dependency install scripts are blocked, review and approve
+the Electron, esbuild and electron-winstaller scripts using your npm version's
+install-script controls. For npm 12:
+
+```powershell
+npm install-scripts approve electron esbuild electron-winstaller
+npm rebuild electron esbuild electron-winstaller
+```
+
+## Run and build
+
+Requires Node.js 24 or newer and npm. From this directory:
+
+```powershell
+npm install
+npm start
+```
+
+If npm reports blocked dependency install scripts, review and approve the Electron,
+esbuild and electron-winstaller scripts using your npm version's install-script controls.
+For npm 12, after reviewing those packages:
+
+```powershell
+npm install-scripts approve electron esbuild electron-winstaller
+npm rebuild electron esbuild electron-winstaller
+```
+
+```powershell
+npm test
+npm run test:desktop
+npm run package
+npm run dist
+```
+
+`package` produces an unpacked application in `release`. `dist` builds the host
+platform's installer: Windows NSIS, macOS DMG, or Linux AppImage. Build and validate
+each platform on that platform. Distribution to other people should use code signing
+(not configured here); unsigned apps may trigger operating-system warnings.
+The manifest overrides vulnerable transitive build-tool versions of minimatch,
+semver and tar with patched releases. Revalidate packaging when updating the toolchain.
+
+## Dealer workflow
+
+1. Configure a currency, default platform, percentage fee and fixed fee in
+   **Platform & settings**. Only currencies with two decimal places are supported.
+   Currency becomes locked once stock exists; no currency conversion is performed.
+2. **Add coin** when buying at auction. Enter attribution, source, lot / invoice
+   reference, purchase date, hammer price, buyer premium, shipping and tax.
+   All purchase amounts must be in the configured currency. Allocate shared invoice
+   costs to individual coins yourself; do not count a cost twice.
+3. Review and confirm the draft. One physical coin gets one permanent `CD-0001`-style
+   stock number. Numbers are allocated atomically on confirmed save, not while filling
+   in a draft. Cancelling an unsaved draft does not reserve a number.
+4. On delivery, edit the record, enter the receipt date and change status to
+   **Received**. Attach an invoice if available; invoices and photos are optional.
+   Files are copied into the app's own storage. Originals can then move without
+   breaking the record. JPEG, PNG and WebP are supported; invoices / other attachments
+   may also be PDF. Each attachment must be nonempty and at most 20 MB.
+5. Enter **desired net proceeds**, meaning the amount to receive *after platform fees*,
+   not profit. The app calculates the lowest listing price, in cents, that meets that
+   target, and shows all-in cost and target profit. Change status to **Listed** when
+   listing the coin. The app does not publish listings.
+6. **Record sale** after receiving the coin. Enter the actual gross amount collected,
+   sale date, actual platform and fees, and any other sale costs. Customer name,
+   contact / address and sale notes are optional. Review and confirm; the app marks
+   the coin **Sold**, saves actual net proceeds and shows realized profit.
+7. Create a backup after each working session, preferably on another drive.
+
+The configured percentage applies to the entered gross price. Fees are rounded
+half-up to the nearest cent, then the fixed fee is added. The listing calculation
+uses the identical rounding rule. If a marketplace charges fees on buyer shipping,
+tax or a different base, reflect that in the gross price / fee inputs or use the
+appropriate effective fee. This is an estimate, not marketplace integration.
+Other sale costs reduce realized net and profit; they are not included in the
+pre-sale net target. Actual sale proceeds may be negative if fees exceed the price.
+This is inventory bookkeeping, not tax or accounting advice.
+
+## Coin-cabinet rules carried forward
+
+- Persistent stock numbers, no deletion or number reuse, reattribution in place.
+- Rank / type is required; uncertain attribution can use a type label and low confidence.
+- Issue date, series, obverse / reverse, module, clock-format die axis and primary
+  catalog reference remain separate fields. Secondary references belong in notes.
+- Review before saving; a save is not certification of an identification.
+- The public flip omits prices, source, private notes and customer data. Standard
+  flips have eight lines; Roman moneyer issues have the nine-line Republic format.
+  For anonymous folles, manually supply the issuing authority and the denomination
+  `AE Follis, Anonymous Class X`. The dealer must review all attribution and flip text.
+- Optional dealer photos are explicitly stored locally, unlike transient photos
+  used by the original AI accession desk.
+
+The dealer database is the authority for this app, rather than the cabinet's live
+Excel Control sheet. The distinct `CD-` prefix prevents confusion with cabinet IDs.
+
+## Local storage, backup and recovery
+
+The exact data directory appears in **Platform & settings**. Normally it is beneath
+Electron's per-user application-data directory, in a `data` subfolder, containing:
+
+```text
+dealer.sqlite
+attachments/
+```
+
+**Back up** creates a uniquely named directory containing the database,
+attachments, and a `backup.json` version marker. The database is integrity-checked
+and every recorded attachment is byte-verified against its backup before success.
+A missing attachment makes the backup fail explicitly.
+
+To recover:
+
+1. Fully quit the app.
+2. Copy the existing data directory somewhere safe.
+3. Replace `dealer.sqlite` and `attachments` in the displayed data directory with
+   those from one complete verified backup. Do not mix backups.
+4. Reopen the app and check inventory and attachments.
+
+**Private export** writes versioned JSON with all coin and sale records, settings
+and attachment metadata. It includes prices and customer information, excludes
+attachment bytes, and is **not** a backup or the public `cc-catalog` handoff format.
+
+There is no app-level encryption or password protection. Protect the OS account,
+use disk encryption, and protect backups and private exports. The renderer has no
+Node access or network access; filesystem operations run through a restricted
+preload bridge. Opening a stored attachment uses the OS's associated viewer.
+
+## Version-one boundaries and future AI
+
+Completed sales are immutable in this version. There is no delete, refund /
+return, sale correction, multi-user sync, automatic invoice allocation, workbook
+import, public catalog export, or marketplace integration. Unsaved edits are not
+automatically persisted; navigation / closing asks before discarding coin changes,
+and recording a sale requires that those changes are saved first.
+
+AI is deliberately absent. A future optional assistant could draft invoice fields
+or coin descriptions from specifically selected material, with explicit consent
+before any external upload and review before applying suggestions. It must never
+allocate stock numbers, overwrite authoritative attribution, expose customer /
+purchase records by default, or silently save model output. Provider choice
+(including a low-cost DeepSeek offering) should be verified against current model
+availability, pricing, privacy and image support when that phase begins.
+
+Tests exercise pricing boundaries, validation, permanent IDs, lifecycle and sale
+locking, attachment validation, verified backup recovery, and an actual Electron
+intake-to-sale flow with restart persistence. The desktop smoke test uses temporary
+data and does not touch the real workbook or app inventory.

@@ -1,0 +1,88 @@
+export const SERIES = ["roman", "greek", "byzantine", "medieval", "judaean", "misc", "modern"] as const;
+export type Series = typeof SERIES[number];
+export type StockStatus = "Purchased" | "Received" | "Listed" | "Sold";
+export interface Settings {
+  currency: string;
+  platform: string;
+  feeBps: number;
+  fixedFee: number;
+}
+export interface CoinInput {
+  name: string;
+  title: string;
+  series: Series;
+  dateStruck: string;
+  mint: string;
+  mintmark: string;
+  obverse: string;
+  reverse: string;
+  diameter: string;
+  weight: string;
+  dieAxis: string;
+  denomination: string;
+  catalogRef: string;
+  confidence: "High" | "Medium" | "Low" | "?";
+  notes: string;
+  source: string;
+  auctionLot: string;
+  acquiredDate: string;
+  receivedDate: string;
+  status: StockStatus;
+  purchasePrice: number;
+  buyerPremium: number;
+  shipping: number;
+  tax: number;
+  desiredNet: number;
+  platform: string;
+  feeBps: number;
+  fixedFee: number;
+}
+export interface SaleInput {
+  soldDate: string;
+  grossPrice: number;
+  feeBps: number;
+  fixedFee: number;
+  otherCosts: number;
+  platform: string;
+  customerName: string;
+  customerContact: string;
+  notes: string;
+}
+export interface Sale extends SaleInput {
+  fee: number;
+  net: number;
+}
+export interface Coin extends CoinInput {
+  id: number;
+  stockNumber: string;
+  createdAt: string;
+  updatedAt: string;
+  sale: Sale | null;
+}
+export type AttachmentKind = "obverse" | "reverse" | "invoice" | "other";
+export interface Attachment {
+  id: number;
+  coinId: number;
+  kind: AttachmentKind;
+  originalName: string;
+  storedName: string;
+  mime: string;
+}
+export interface Snapshot {
+  settings: Settings;
+  coins: Coin[];
+  attachments: Attachment[];
+  dataPath: string;
+}
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+export interface DeskAPI {
+  snapshot(): Promise<Result<Snapshot>>;
+  saveCoin(id: number | null, input: CoinInput): Promise<Result<Coin>>;
+  sellCoin(id: number, input: SaleInput): Promise<Result<Coin>>;
+  saveSettings(settings: Settings): Promise<Result<Settings>>;
+  addAttachment(id: number, kind: AttachmentKind): Promise<Result<boolean>>;
+  openAttachment(id: number): Promise<Result<void>>;
+  photo(id: number): Promise<Result<string>>;
+  backup(): Promise<Result<string | null>>;
+  exportInventory(): Promise<Result<string | null>>;
+}

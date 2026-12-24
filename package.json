@@ -1,0 +1,59 @@
+{
+  "name": "coin-dealer-desk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first coin dealer inventory and sales desk",
+  "author": "Coin Dealer Desk",
+  "license": "MIT",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc && node scripts/copy-ui.cjs",
+    "start": "npm run build && electron .",
+    "test": "npm run build && node --test dist/domain.test.js dist/store.test.js",
+    "test:desktop": "npm run build && node scripts/smoke.cjs",
+    "package": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.0.0",
+    "playwright": "^1.57.0",
+    "typescript": "^5.9.0"
+  },
+  "overrides": {
+    "minimatch@>=7": "^11.0.22",
+    "semver@^7": "^7.8.6",
+    "tar": "^8.2.0"
+  },
+  "build": {
+    "appId": "org.coincabinet.dealerdesk",
+    "productName": "Coin Dealer Desk",
+    "files": [
+      "dist/**/*",
+      "!dist/*.test.js",
+      "!dist/test-fixtures.js",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.business"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Office"
+    }
+  },
+  "allowScripts": {
+    "electron@45.8.2": true,
+    "esbuild@0.28.2": true,
+    "electron-winstaller@5.4.0": true
+  }
+}

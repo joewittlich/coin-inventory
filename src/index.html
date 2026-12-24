@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Coin Dealer Desk</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <aside>
+    <div class="brand"><span class="coin-mark">CD</span><h1>Coin Dealer<br>Desk</h1></div>
+    <p class="eyebrow">YOUR COINS. YOUR BUSINESS.</p>
+    <nav aria-label="Main navigation">
+      <button id="inventory-nav" class="nav active">Inventory</button>
+      <button id="new-nav" class="nav">+ New coin</button>
+      <button id="settings-nav" class="nav">Platform &amp; settings</button>
+    </nav>
+    <div class="aside-bottom"><span class="offline-dot"></span> Local &amp; offline<br><small>No AI or cloud uploads</small></div>
+  </aside>
+  <main>
+    <div id="notification" role="status" aria-live="polite" hidden></div>
+    <header><div><p class="eyebrow">DEALER WORKSPACE</p><h2 id="page-title">Inventory</h2></div><div class="header-actions"><button id="backup-btn">Back up</button><button id="export-btn">Private export</button></div></header>
+    <section id="summary" class="summary" aria-label="Inventory totals"></section>
+    <section id="inventory-view">
+      <div class="toolbar"><input id="search" type="search" placeholder="Search stock, attribution, auction or catalog..." aria-label="Search inventory"><select id="status-filter" aria-label="Filter by status"><option value="">All statuses</option><option>Purchased</option><option>Received</option><option>Listed</option><option>Sold</option></select><button id="add-btn" class="primary">+ Add coin</button></div>
+      <div class="table-wrap"><table><thead><tr><th>Stock / coin</th><th>Status</th><th>All-in cost</th><th>Suggested listing</th><th>Target / realized profit</th></tr></thead><tbody id="inventory-rows"></tbody></table></div>
+      <p id="empty" class="empty" hidden>Your next coin starts here. Add an auction purchase, then record its receipt and sale.</p>
+    </section>
+    <section id="editor-view" hidden>
+      <div class="editor-layout"><form id="coin-form">
+        <div class="section-heading"><h3>Coin record</h3><span id="stock-label" class="badge">Number assigned on confirmed save</span></div>
+        <div id="coin-fields" class="fields"></div>
+        <h3>Purchase &amp; receipt</h3><div id="purchase-fields" class="fields"></div>
+        <h3>Sale target</h3><p class="muted">Enter what you want to receive after platform fees. These fee settings are saved with this coin.</p><div id="pricing-fields" class="fields"></div>
+        <div id="pricing-preview" class="pricing-card" aria-live="polite"></div>
+        <div class="form-actions"><button type="button" id="cancel-edit">Back to inventory</button><button type="submit" id="save-coin" class="primary">Review &amp; save</button><button type="button" id="sell-btn" class="accent" hidden>Record sale</button></div>
+      </form>
+      <div class="detail-side">
+        <section class="panel"><h3>Public flip preview</h3><p class="muted">No prices, source, customer details or private notes.</p><pre id="flip-preview"></pre><button id="print-flip" type="button">Print flip</button></section>
+        <section class="panel"><h3>Photos &amp; invoice</h3><p class="muted" id="attachment-help">Save the coin before adding files. Photos are optional.</p><div id="attachment-actions"><button data-kind="obverse">+ Obverse</button><button data-kind="reverse">+ Reverse</button><button data-kind="invoice">+ Invoice</button><button data-kind="other">+ Other</button></div><div id="attachments"></div></section>
+        <section id="sale-detail" class="panel" hidden></section>
+      </div></div>
+    </section>
+    <section id="settings-view" class="panel settings-panel" hidden>
+      <h3>Default sale platform</h3><p class="muted">Defaults apply to new coins only. Existing coins and completed sales retain their own fee snapshots.</p>
+      <form id="settings-form"><div id="settings-fields" class="fields"></div><button class="primary" type="submit">Save settings</button></form>
+      <h3>Local data &amp; backups</h3><p>Keep a backup on another drive after each working session. Backups include the SQLite database and copied photos / invoices, with verification before success is reported.</p><p id="data-path" class="path"></p><p class="muted">Private exports include purchase prices and customer information. They are not public catalog exports and do not include attachment bytes. No information is sent to AI services.</p>
+    </section>
+  </main>
+  <dialog id="review-dialog"><h2>Confirm coin record</h2><p id="review-description"></p><pre id="review-flip"></pre><div id="review-pricing"></div><p class="muted">Confirm attribution yourself. Saving does not certify identification. A new stock number is permanent and never reused.</p><div class="form-actions"><button id="review-cancel">Keep editing</button><button id="review-confirm" class="primary">Confirm &amp; save</button></div></dialog>
+  <dialog id="sale-dialog"><h2>Record completed sale</h2><p class="muted">Review carefully: completed sales are locked in version one. Price is the gross amount collected, before platform fees.</p><form id="sale-form"><div id="sale-fields" class="fields"></div><div id="sale-preview" class="pricing-card" aria-live="polite"></div><div class="form-actions"><button type="button" id="sale-cancel">Cancel</button><button type="submit" class="primary">Review sale</button></div></form></dialog>
+  <dialog id="sale-confirm-dialog"><h2>Confirm completed sale</h2><p id="sale-confirm-description"></p><div class="form-actions"><button id="sale-confirm-cancel">Keep editing</button><button id="sale-confirm-save" class="primary">Confirm sale</button></div></dialog>
+  <script src="renderer.js"></script>
+</body>
+</html>
