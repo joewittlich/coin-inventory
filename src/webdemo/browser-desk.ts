@@ -63,7 +63,7 @@ export class WebDesk {
     const previous = this.document.profile;
     this.document.profile = profile;
     try { await this.commit(); } catch (error) { this.document.profile = previous; throw error; }
-    return profile;
+    return this.profile();
   }
 
   coin(id: number): Coin {
