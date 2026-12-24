@@ -4,8 +4,8 @@
 so anyone with the link can try the real dealer workflow (intake → receipt → pricing → sale →
 flip preview) without installing anything.
 
-**Status:** Phases 1–4 implemented on `features`; Phase 5 blocked on Q6.4 (deploy trigger)
-and the one-time Pages repo setting; Phase 6 pending deploy.
+**Status:** Phases 1–6 implemented on `features`; first deploy needs the one-time repo
+setting **Settings → Pages → Source: GitHub Actions** after merging to `main`.
 **Owner:** Joe Wittlich
 **Target branch:** `features` (merged to `main` via PR; Pages deploys from `main`)
 
@@ -52,7 +52,7 @@ The demo is done when all of these are true:
 | D5 | Web attachments use a hidden `<input type="file">` created in the `addAttachment` call (still inside the click's user activation). Photos are returned to the renderer as data URLs, same as the desktop IPC returns today. | Zero renderer change; current CSP `img-src data:` keeps working. (Blob URLs are a fallback if large photos become a memory problem.) |
 | D6 | `backup()` in the webdemo build downloads a JSON data copy (no attachment bytes, same content as private export) and the UI says so. | "Verified backup" byte-verification is desktop-only; the demo must not claim a guarantee it can't keep. |
 | D7 | Web static build output goes to `dist-webdemo/` via esbuild (already a devDependency, already bundles `renderer.ts` in `scripts/copy-ui.cjs`); desktop output becomes `dist/shared/**` + `dist/desktop/**`. | Same toolchain, no new build system; each artifact contains its own zones only. |
-| D8 | Deployment = GitHub Actions `pages.yml` (build → `actions/upload-pages-artifact` → `actions/deploy-pages`) with Pages source set to GitHub Actions; trigger/path filter per Q6.4 (deferred, see §8). | Least-privilege Pages deployment; repo is public so Pages is free; relative asset URLs in `index.html` already work under the `/coin-inventory/` subpath. |
+| D8 | Deployment = GitHub Actions `pages.yml` (build → `actions/upload-pages-artifact` → `actions/deploy-pages`) with Pages source set to GitHub Actions; trigger per Q6.4 (see §8). | Least-privilege Pages deployment; repo is public so Pages is free; relative asset URLs in `index.html` already work under the `/coin-inventory/` subpath. |
 | D9 | Tests: node:test for pure core + browser desk logic (in-memory storage adapter, and `fake-indexeddb` for the IDB adapter); Playwright Chromium against a local static server for the browser smoke. | Matches the project's existing test style (node:test, Playwright); no new test framework. |
 | D10 | Three-zone repo layout (`src/shared`, `src/desktop`, `src/webdemo`) with machine-checked import boundaries, a single shared contract suite run against both adapters, and CI running both target jobs on every push/PR. | Makes product vs demo separation obvious to humans (folders, docs, commit scopes) and machines (boundary test, contract suite, separate builds/packaging); shared code changes reach both targets by construction. |
 
@@ -336,13 +336,12 @@ Q6 sub-decisions:
 | Q6.1 | Pages source | GitHub Actions (`pages.yml` builds and deploys `dist-webdemo/`) |
 | Q6.2 | URL / custom domain | Default project URL `https://joewittlich.github.io/coin-inventory/`; no custom domain |
 | Q6.3 | Repo visibility | Public for now; revisit if the repo is ever made private (fallbacks: mirror `dist-webdemo` to a public repo, or Cloudflare Pages/Netlify) |
-| Q6.4 | Deploy trigger + path filter | **Deferred** — decide before Phase 5 (recommendation: push to `main` with path filter + `workflow_dispatch`) |
+| Q6.4 | Deploy trigger + path filter | Resolved (defaults): push to `main` with path filter (`src/**`, `scripts/**`, `package*.json`, `.github/workflows/pages.yml`) + `workflow_dispatch` |
 | Q6.5 | Environment / deploy approval | Automatic deploy, no required reviewer |
 | Q6.6 | Preview deployments | Single live demo environment; no PR previews |
 
-Still open:
-
-- **Q6.4** — deploy trigger + path filter (Phase 5 prerequisite).
+Still open: none. Phase 5 needs the one-time repo setting **Settings → Pages → Source:
+GitHub Actions** before the first deploy.
 
 ---
 

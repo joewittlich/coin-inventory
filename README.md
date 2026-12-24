@@ -5,6 +5,18 @@ for Windows. Linux support is planned for a later release; macOS is not supporte
 No account, server, subscription, AI API key, or internet connection is needed to use it.
 The existing accession workbook and companion enrichment workflow are untouched.
 
+## Live demo (webdemo)
+
+A browser-only demo of the dealer workflow runs on GitHub Pages:
+https://joewittlich.github.io/coin-inventory/
+
+The demo is a static build of the same shared UI and business rules, with data kept
+in the visitor's browser (IndexedDB). It is not the desktop product and not the basis
+for a hosted web app. Demo limitations: data is stored in one browser and is lost if
+site data is cleared; there is no verified backup ("Download data copy" gives JSON
+only, without attachment bytes); photos and invoices stay in the browser; use one
+tab at a time.
+
 ## Setup
 
 1. Install Node.js 24 or newer and npm.
@@ -57,7 +69,13 @@ npm test
 npm run test:desktop
 npm run package
 npm run dist
+npm run test:webdemo
 ```
+
+`npm run build:webdemo` builds the browser demo into `dist-webdemo/`; `npm run test:webdemo`
+runs its headless browser smoke test. Merges to `main` that touch the webdemo build deploy it
+to GitHub Pages via `.github/workflows/pages.yml` (one-time repo setting: Settings -> Pages ->
+Source: GitHub Actions).
 
 `package` produces an unpacked application in `release`. `dist` builds the Windows
 NSIS installer. Linux AppImage packaging is planned for a later release; macOS is
@@ -170,5 +188,8 @@ availability, pricing, privacy and image support when that phase begins.
 
 Tests exercise pricing boundaries, validation, permanent IDs, lifecycle and sale
 locking, attachment validation, verified backup recovery, and an actual Electron
-intake-to-sale flow with restart persistence. The desktop smoke test uses temporary
+intake-to-sale flow with restart persistence. One behavioural contract suite
+(`src/shared/desk-contract.ts`) runs against both the desktop SQLite store and the
+browser webdemo store, and a zone boundary test enforces the shared/desktop/webdemo
+import rules. The desktop smoke test uses temporary
 data and does not touch the real workbook or app inventory.
