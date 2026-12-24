@@ -24,6 +24,7 @@ The demo is done when all of these are true:
 - [ ] The GitHub Actions `pages` workflow builds and deploys automatically on push to `main`.
 - [ ] README has a "Live demo" section with the link, and a short "Demo limitations" list.
 - [ ] The Electron app is not modified in any user-visible way and its packaging/release flow is untouched.
+- [ ] The repo is split into `shared` / `desktop` / `web` zones with a machine-checked boundary test and one shared contract suite green against both adapters, so product and demo cannot drift.
 
 ---
 
@@ -43,56 +44,127 @@ The demo is done when all of these are true:
 
 | # | Decision | Rationale |
 |---|---|---|
-| D1 | Reuse `src/domain.ts`, `src/types.ts`, `src/renderer.ts`, `src/index.html`, `src/styles.css` as the web UI. | Renderer is pure DOM (`textContent` only, no `innerHTML`) and already talks to one interface: `window.desk: DeskAPI` (`src/types.ts:78-88`). |
-| D2 | Extract the business rules that live inside `Store` (`src/store.ts`) into a platform-neutral core module so the web store cannot drift from the desktop store. | Stock numbering, sale locking, currency lock, attachment validation must behave identically in both targets. Existing tests (`src/store.test.ts`, Electron smoke) guard the refactor. |
+| D1 | Reuse the shared zone (`src/shared/`: `domain.ts`, `types.ts`, `ui/renderer.ts`, `ui/index.html`, `ui/styles.css`) as the web UI. | Renderer is pure DOM (`textContent` only, no `innerHTML`) and already talks to one interface: `window.desk: DeskAPI` (`src/shared/types.ts`, formerly `src/types.ts:78-88`). |
+| D2 | Extract the business rules that live inside `Store` into `src/shared/desk-core.ts` so the web store cannot drift from the desktop store; run one parameterised contract suite against both adapters. | Stock numbering, sale locking, currency lock, attachment validation must behave identically in both targets. Existing tests (`src/desktop/store.test.ts`, Electron smoke) guard the refactor. |
 | D3 | Web persistence = IndexedDB, one JSON document for the whole desk state (settings, coins, attachment metadata, attachment blobs kept in a separate IDB store). | `snapshot()` already returns the full dataset and the renderer is built around it; dealer-scale data is small; matches the existing design. |
 | D4 | Platform differences are surfaced through a small `platform` field on `Snapshot` (`"desktop" | "web"`), not by forking the renderer. | Lets the renderer relabel "Back up" → "Download data copy" and the data-path line without duplicating UI code. |
 | D5 | Web attachments use a hidden `<input type="file">` created in the `addAttachment` call (still inside the click's user activation). Photos are returned to the renderer as data URLs, same as the desktop IPC returns today. | Zero renderer change; current CSP `img-src data:` keeps working. (Blob URLs are a fallback if large photos become a memory problem.) |
 | D6 | `backup()` in the web build downloads a JSON data copy (no attachment bytes, same content as private export) and the UI says so. | "Verified backup" byte-verification is desktop-only; the demo must not claim a guarantee it can't keep. |
-| D7 | Static build output goes to `dist-web/` via esbuild (already a devDependency, already bundles `renderer.ts` in `scripts/copy-ui.cjs`). | Same toolchain, no new build system; desktop `dist/` untouched. |
-| D8 | Deployment = GitHub Actions `pages.yml` (build → `actions/upload-pages-artifact` → `actions/deploy-pages`), triggered on push to `main` plus `workflow_dispatch`, with a path filter so unrelated merges don't redeploy. | Least-privilege Pages deployment; repo is public so Pages is free; relative asset URLs in `index.html` already work under the `/coin-inventory/` subpath. |
+| D7 | Web static build output goes to `dist-web/` via esbuild (already a devDependency, already bundles `renderer.ts` in `scripts/copy-ui.cjs`); desktop output becomes `dist/shared/**` + `dist/desktop/**`. | Same toolchain, no new build system; each artifact contains its own zones only. |
+| D8 | Deployment = GitHub Actions `pages.yml` (build → `actions/upload-pages-artifact` → `actions/deploy-pages`) with Pages source set to GitHub Actions; trigger/path filter per Q6.4 (deferred, see §8). | Least-privilege Pages deployment; repo is public so Pages is free; relative asset URLs in `index.html` already work under the `/coin-inventory/` subpath. |
 | D9 | Tests: node:test for pure core + browser desk logic (in-memory storage adapter, and `fake-indexeddb` for the IDB adapter); Playwright Chromium against a local static server for the browser smoke. | Matches the project's existing test style (node:test, Playwright); no new test framework. |
+| D10 | Three-zone repo layout (`src/shared`, `src/desktop`, `src/web`) with machine-checked import boundaries, a single shared contract suite run against both adapters, and CI running both target jobs on every push/PR. | Makes product vs demo separation obvious to humans (folders, docs, commit scopes) and machines (boundary test, contract suite, separate builds/packaging); shared code changes reach both targets by construction. |
 
 ---
 
-## 4. Target architecture
+## 4. Target architecture and repository organization
+
+The repo is split into three zones under `src/`. A file's zone decides who uses it and what it
+is allowed to import.
 
 ```
 src/
-  domain.ts            (unchanged) pure validation + money math
-  types.ts             (+ Snapshot.platform: "desktop" | "web")
-  renderer.ts          (small changes: platform-aware labels)
-  index.html/styles.css (unchanged, or + demo banner element)
-  store.ts             (desktop SQLite store; delegates transition rules to desk-core)
-  main.ts/preload.ts   (unchanged — desktop only)
-  desk/
-    core.ts            NEW pure state transitions shared by both targets
-    storage.ts         NEW DeskStorage interface (load/save desk document)
-  web/
-    idb-storage.ts     NEW IndexedDB implementation (+ memory implementation for tests)
-    browser-desk.ts    NEW WebDesk implementing DeskAPI over core + DeskStorage
-    entry.ts           NEW web bootstrap: attaches window.desk, sets platform/banner
-    sample-data.ts     NEW sample coins for the "Load sample data" button
+  shared/                 <- compiled into BOTH targets (product + demo)
+    domain.ts             pure validation + money math (moved, unchanged)
+    domain.test.ts
+    types.ts              DeskAPI contract; Snapshot.platform added
+    desk-core.ts          NEW: pure state transitions — single source of business rules
+    desk-core.test.ts     NEW: direct unit tests for the rules
+    desk-contract.ts      NEW: parameterised contract suite run against BOTH adapters
+    test-fixtures.ts      shared fixtures
+    boundaries.test.ts    NEW: machine check of the zone import rules
+    ui/
+      renderer.ts         shared DOM UI (moved; platform-aware labels only)
+      index.html          (+ hidden demo banner / sample / reset controls)
+      styles.css
+  desktop/                <- PRODUCT ONLY (Electron)
+    main.ts
+    preload.ts
+    store.ts              SQLite Store (moved; delegates rules to desk-core)
+    store.test.ts         thin wrapper: runs desk-contract against Store
+  web/                    <- DEMO ONLY (GitHub Pages)
+    entry.ts              NEW: web bootstrap, sets window.desk + demo banner
+    browser-desk.ts       NEW: WebDesk implements DeskAPI over desk-core + storage
+    storage.ts            NEW: DeskStorage interface + memory adapter (tests/fallback)
+    idb-storage.ts        NEW: IndexedDB adapter
+    browser-desk.test.ts  NEW: runs desk-contract against WebDesk
+    idb-storage.test.ts   NEW: round-trip / id allocation (fake-indexeddb)
+    sample-data.ts        NEW: seed coins for "Load sample data"
 scripts/
-  build-web.cjs        NEW esbuild → dist-web/ (+ index.html, styles.css)
-  smoke-web.cjs        NEW Playwright Chromium smoke against dist-web/
-.github/workflows/
-  ci.yml               (+ web tests + web smoke job)
-  pages.yml            NEW build + deploy to GitHub Pages on push to main
+  copy-ui.cjs             esbuild shared/ui/renderer.ts -> dist/desktop/renderer.js (+ html/css)
+  build-web.cjs           NEW: esbuild web/entry.ts -> dist-web/renderer.js (+ html/css)
+  smoke.cjs/smoke-entry.cjs  desktop smoke (paths updated to dist/desktop)
+  smoke-web.cjs           NEW: Playwright Chromium smoke against dist-web/
+docs/
+  web-demo-plan.md
+.github/
+  workflows/ci.yml        desktop job + web job, both on every push/PR
+  workflows/release.yml   desktop installer (existing; entry path updated)
+  workflows/pages.yml     NEW: deploy dist-web to GitHub Pages
+  pull_request_template.md  NEW: zone checkbox + contract-test reminder
 ```
 
-### `src/desk/core.ts` (shared business rules)
+Build output mirrors the zones: desktop `dist/` contains `dist/shared/**` + `dist/desktop/**`
+only (electron-builder `files` excludes `dist/web/**` and test files; `package.json` `main` ->
+`dist/desktop/main.js`); web `dist-web/` is a single esbuild bundle rooted at `src/web/entry.ts`.
 
-Pure functions over a plain state object:
+### Zone import rules (machine-enforced)
 
-- `nextStockNumber(state)` / `assignStockNumber` — `CD-0001` sequence rules.
-- `saveCoin(state, id | null, input)` — create/edit rules: never assign numbers on drafts, reject `Sold`, reject editing sold records, reject setting status `Sold` by edit.
-- `sellCoin(state, id, input)` — lifecycle checks (received before sold, date ordering), fee snapshot, net computation, immutability once sold.
-- `saveSettings(state, settings)` — currency lock once stock exists.
-- `validateAttachmentFile(name, bytes)` — extension/magic-byte/size rules (shared with desktop).
+| Zone | May import | Must not import |
+|---|---|---|
+| `src/shared/**` | `src/shared/**`, standard Web/JS APIs (`Intl`, `TextEncoder`, `crypto.randomUUID`, `Uint8Array`) | `node:*`, `electron`, anything from `desktop/` or `web/` |
+| `src/desktop/**` | `src/desktop/**`, `src/shared/**`, `node:*`, `electron` | anything from `web/` |
+| `src/web/**` | `src/web/**`, `src/shared/**` | `node:*`, `electron`, anything from `desktop/` |
 
-`Store` (`src/store.ts`) keeps SQLite/SQL and delegates every rule to `core.ts`.
-`WebDesk` (`src/web/browser-desk.ts`) keeps IndexedDB and delegates every rule to `core.ts`.
+Enforcement is threefold: (1) `src/shared/boundaries.test.ts` scans imports per zone and fails
+`npm test` on a violation; (2) the web build uses esbuild `platform: "browser"`, so a Node builtin
+imported by shared/web code fails `npm run build:web`; (3) desktop packaging only includes
+`dist/shared` + `dist/desktop`. Attachment byte checks in `desk-core.ts` take a `Uint8Array`
+(Node `Buffer` and browser `Uint8Array` are both accepted), keeping the core platform-neutral.
+
+### Why this prevents product/demo drift
+
+1. **One implementation of every rule.** `src/shared/desk-core.ts` holds stock numbering, sale
+   locking, currency lock, lifecycle/date checks, fee snapshot and attachment sniffing. Both
+   `Store` (product) and `WebDesk` (demo) call it — a bugfix or rule change lands in one place and
+   reaches both targets by construction; there is nothing to port.
+2. **A single contract suite run against both adapters.** `src/shared/desk-contract.ts` exports
+   `runDeskContract(label, makeDesk)` containing the behavioral assertions currently in
+   `store.test.ts` (IDs persisted, reattribution in place, fee snapshots, currency lock, sale
+   lifecycle, duplicate-sale rejection, receipt-before-sale, date ordering). `desktop/store.test.ts`
+   runs it against the SQLite `Store`; `web/browser-desk.test.ts` runs the same suite against
+   `WebDesk`. A behavior change is written once in the suite and must pass on both — if only one
+   adapter was updated, the other run fails on the PR.
+3. **CI builds and tests both targets on every push/PR** (desktop job + web job, no path filter),
+   so a shared change can never merge with one target red.
+4. **Zone-scoped commits and PR checklist.** Commit scopes `shared` / `desktop` / `web`
+   (`feat(shared): …`, `fix(desktop): …`) name which zone a change touches; the PR template asks
+   "Affects: shared (both) / desktop only / web only" and "contract suite updated if behavior changed".
+5. **Deliberate differences are explicit and stay in the adapters.** Product-only: verified backup
+   byte-compare, OS viewer open, native file dialogs, single-instance lock, SQLite file.
+   Demo-only: IndexedDB, file-input picker, blob download, sample data, reset, demo banner.
+   Neither zone reaches into the other; a difference is a documented adapter capability (D5, D6).
+
+### Where does a change go?
+
+| Change | Zone | Reaches |
+|---|---|---|
+| Pricing / validation / lifecycle rules, flip text | `src/shared/desk-core.ts`, `domain.ts` | product + demo together (extend contract suite if behavior changes) |
+| Shared UI, layout, labels | `src/shared/ui/` | product + demo together |
+| `DeskAPI` shape / types | `src/shared/types.ts` | both adapters must compile and pass the contract suite |
+| SQLite persistence, verified backup, native dialogs, OS viewer, single-instance lock | `src/desktop/` | product only (deliberate) |
+| IndexedDB, demo banner, sample data, reset, download-as-copy | `src/web/` | demo only (deliberate) |
+| CI / release / Pages wiring | `.github/workflows/`, `scripts/` | no app behavior change |
+
+**Release semantics:** `main` is the single source of truth. The demo deploys the latest `main`
+on merge; the product ships tagged `v*` releases built from `main`. Shared code is never forked
+per target — if the demo must behave differently, that is an adapter rule in `src/web/` with a
+test, not a copy.
+
+**Rejected alternative:** npm workspaces monorepo (`apps/desktop`, `apps/web`, `packages/shared`).
+At this size plain zone directories + a boundary test deliver the same guarantees with no extra
+tooling; the zone boundaries are chosen so the layout can be promoted to workspaces later if the
+targets get separate tooling or release cadences.
 
 ---
 
@@ -106,59 +178,73 @@ separate commits — recommend separate PRs for Phase 1 (touches desktop) and Ph
 - Review and approve §1–§3; resolve open questions in §8.
 - **Acceptance:** plan committed; open questions answered or explicitly deferred.
 
-### Phase 1 — Extract shared desk core (refactor, no behavior change)
-- Create `src/desk/core.ts` with the pure transition functions listed above.
-- Refactor `src/store.ts` to delegate to core; keep SQL schema and SQLite persistence exactly as-is.
-- Add direct unit tests for core rules (`src/desk/core.test.ts`), including cases currently
-  only covered through `Store`.
-- Add a `Snapshot.platform` field (`"desktop"` from `Store`); adjust `types.ts`; renderer
-  tolerates it.
-- **Acceptance:** `npm test` (existing 7 tests unchanged except type tweaks) + `npm run test:desktop` green;
-  no schema/`user_version` change; app behavior identical.
+### Phase 1 — Restructure into zones + extract shared desk core (refactor, no behavior change)
+- Move files into the zone layout above; update imports, tsconfig `rootDir`/`outDir` (dist paths
+  become `dist/shared/**` + `dist/desktop/**`), `package.json` `main` -> `dist/desktop/main.js`,
+  `scripts/copy-ui.cjs` output -> `dist/desktop/`, `scripts/smoke-entry.cjs` path, and
+  electron-builder `files` exclusions (`dist/web/**`, `dist/**/*.test.js`,
+  `dist/shared/desk-contract.js`, `test-fixtures.js`).
+- Extract the business rules from `Store` into `src/shared/desk-core.ts`; keep SQL schema and
+  SQLite persistence exactly as-is; `Store` delegates every rule to core.
+- Create `src/shared/desk-contract.ts` (parameterised suite) and make
+  `src/desktop/store.test.ts` a thin wrapper that runs it against `Store`; add
+  `src/shared/desk-core.test.ts` for direct rule tests.
+- Add `Snapshot.platform` (`"desktop"` from `Store`); adjust `types.ts`.
+- Add `src/shared/boundaries.test.ts` scanning zone imports.
+- **Acceptance:** `npm test` green (domain + core + contract-on-Store + boundary);
+  `npm run test:desktop` green; `npm run package` produces an asar containing only
+  `dist/shared` + `dist/desktop` (no `dist/web`, no tests); SQL schema/`user_version` unchanged;
+  app behavior identical.
 
-### Phase 2 — Storage adapter + browser desk logic
-- `src/desk/storage.ts`: `DeskStorage` interface — load/save a serialisable desk document
-  (settings, coins, sales, attachment metadata) and put/get/delete attachment blobs.
+### Phase 2 — Web storage adapter + browser desk logic
+- `src/web/storage.ts`: `DeskStorage` interface — load/save a serialisable desk document
+  (settings, coins, sales, attachment metadata) and put/get/delete attachment blobs; plus a memory
+  adapter used by tests and as the fallback when IndexedDB is unavailable.
 - `src/web/idb-storage.ts`: IndexedDB implementation (`coin-dealer-desk` DB, object stores
-  `desk` and `blobs`), single transaction per save; graceful fallback to an in-memory
-  adapter with a visible warning if IndexedDB is unavailable (private mode).
+  `desk` and `blobs`), single transaction per save; fall back to memory + visible warning if
+  IndexedDB is unavailable (private mode).
 - `src/web/browser-desk.ts`: implement all `DeskAPI` methods (snapshot, saveCoin, sellCoin,
   saveSettings, addAttachment, openAttachment, photo, backup, exportInventory) over
-  core + storage. File picking via hidden `<input type="file">`; `openAttachment` opens
+  desk-core + storage. File picking via hidden `<input type="file">`; `openAttachment` opens
   a blob URL; `backup`/`exportInventory` download JSON via Blob + anchor.
-- Tests: `src/web/browser-desk.test.ts` using the memory adapter (node:test) covering the
-  same lifecycle assertions as `store.test.ts`; `src/web/idb-storage.test.ts` using
-  `fake-indexeddb` (new devDependency) for round-trip and auto-increment ids.
-- **Acceptance:** `npm test` runs and passes all old + new tests; no Electron files touched.
+- Tests: `src/web/browser-desk.test.ts` runs the shared `desk-contract` against `WebDesk` on the
+  memory adapter; `src/web/idb-storage.test.ts` uses `fake-indexeddb` (approved new devDependency)
+  for round-trip and auto-increment ids.
+- **Acceptance:** `npm test` passes domain + core + contract-on-Store + contract-on-WebDesk + IDB + boundary;
+  no Electron files touched beyond what Phase 1 already moved.
 
 ### Phase 3 — Web entry + UI adaptation
 - `src/web/entry.ts`: `window.desk = createWebDesk(...)`, populate the demo banner,
   wire "Load sample data" (seeds two sample coins via `src/web/sample-data.ts`) and
   "Reset demo data" (clears IndexedDB desk + blobs and reloads to an empty desk),
   import `renderer.ts` last.
-- `src/index.html`: add hidden demo banner with `Load sample data` and `Reset demo data`
+- `src/shared/ui/index.html`: add hidden demo banner with `Load sample data` and `Reset demo data`
   controls (hidden unless web).
-- `src/renderer.ts`: platform-aware labels only — data path → "Browser storage (IndexedDB)",
+- `src/shared/ui/renderer.ts`: platform-aware labels only — data path → "Browser storage (IndexedDB)",
   "Back up" → "Download data copy" in web, notification text matched; anything else stays shared.
 - **Acceptance:** manual run of the web build in a browser completes the full workflow,
   survives reload, loads sample data, and resets to an empty desk; desktop smoke still green.
 
 ### Phase 4 — Web build + tests in CI
-- `scripts/build-web.cjs`: esbuild `src/web/entry.ts` → `dist-web/renderer.js` (bundles
-  domain, core, web modules), copy `index.html`/`styles.css`.
-- `package.json`: `build:web`, `test:web` scripts; include new tests in `npm test` or a
-  `test:unit` script; make sure the existing desktop `npm test` command still covers everything.
+- `scripts/build-web.cjs`: esbuild `src/web/entry.ts` (platform browser) -> `dist-web/renderer.js`
+  (bundles shared + web zones), copy `src/shared/ui/index.html` and `styles.css`.
+- `package.json`: `build:web`, `test:web`; `npm test` runs every unit suite
+  (`node --test "dist/**/*.test.js"`) — desktop, web, shared and boundary tests.
 - `scripts/smoke-web.cjs`: serve `dist-web/` on an ephemeral local port, Playwright Chromium:
   add coin → confirm → `CD-0001` appears → add photo → reload → data still there → record sale
   → sold badge; assert zero console errors and zero CSP violations.
-- `ci.yml`: add `web` job on `ubuntu-latest` (build:web, unit tests, `npx playwright install --with-deps chromium`, smoke-web).
-- **Acceptance:** CI green on `features`; `npm run build:web` + `npm run test:web` pass locally.
+- `ci.yml`: keep the desktop job (paths updated for `dist/desktop`), add a `web` job on
+  `ubuntu-latest` (build:web, unit tests, `npx playwright install --with-deps chromium`, smoke-web).
+- **Acceptance:** CI green on `features`; `npm run build:web` + `npm run test:web` pass locally;
+  no `node:*`/electron import reaches the web bundle.
 
 ### Phase 5 — GitHub Pages deployment
-- **Prerequisite:** Q6 (§8) decided — enabling Pages is a one-time repo-owner setting.
-- `.github/workflows/pages.yml`: on push to `main` (paths: `src/**`, `scripts/**`, `package*.json`,
-  `index.html`-related) + `workflow_dispatch` → `npm ci`, `npm run build:web`, upload-pages-artifact
-  (`dist-web`), deploy-pages; permissions `pages: write`, `id-token: write`; environment `github-pages`;
+- **Prerequisite:** Q6.1 resolved (Pages source = GitHub Actions); Q6.4 (deploy trigger/path filter)
+  confirmed before enabling; Q6.5 = automatic deploy. Enabling Pages is a one-time repo-owner setting.
+- `.github/workflows/pages.yml`: on the Q6.4-agreed trigger (recommended: push to `main` with path
+  filter `src/**`, `scripts/**`, `package*.json`, `.github/workflows/pages.yml`, plus `workflow_dispatch`)
+  → `npm ci`, `npm test`, `npm run build:web`, upload-pages-artifact (`dist-web`), deploy-pages;
+  permissions `pages: write`, `id-token: write`, `contents: read`; environment `github-pages`;
   concurrency group `pages`.
 - One-time repo setting: **Settings → Pages → Source: GitHub Actions** (manual; list in README/PR).
 - Verify the deployed URL: workflow + reload persistence + no CSP violations + no console errors.
@@ -176,13 +262,13 @@ separate commits — recommend separate PRs for Phase 1 (touches desktop) and Ph
 | Phase | Estimate | Risk |
 |---|---|---|
 | 0 Approve plan | 15 min | low |
-| 1 Shared core refactor | 3–4 h | med — touches desktop store; covered by tests |
+| 1 Zone restructure + shared core | 5–6 h | med — moves files, touches desktop paths; covered by tests + package check |
 | 2 Storage + browser desk | 4–5 h | med — IndexedDB semantics |
 | 3 Web entry + UI | 2–3 h | low |
 | 4 Web build + CI tests | 2–3 h | low–med — Playwright in CI |
 | 5 Pages deploy | 1–2 h | low |
 | 6 Docs + polish | 1–2 h | low |
-| **Total** | **~1.5–2 days** | |
+| **Total** | **~2 days** | |
 
 ---
 
@@ -192,7 +278,8 @@ separate commits — recommend separate PRs for Phase 1 (touches desktop) and Ph
 |---|---|---|---|
 | Domain units | fee rounding, listing price, validation, flip (unchanged) | `node --test` | every `npm test` |
 | Core units (new) | stock numbering, sale locking, settings lock, attachment sniff | `node --test` | every `npm test` |
-| Web desk units (new) | same lifecycle assertions as `store.test.ts`, on memory adapter | `node --test` | every `npm test` |
+| Contract suite (new) | behavioral parity: same `desk-contract` runs against SQLite `Store` and `WebDesk` | `node --test` | every `npm test` |
+| Boundary check (new) | zone import rules (`shared`/`desktop`/`web`) | `node --test` (`boundaries.test.ts`) | every `npm test` |
 | IDB adapter (new) | put/get/round-trip, auto-increment ids | `node --test` + `fake-indexeddb` | every `npm test` |
 | Desktop smoke (existing) | Electron intake → photo → backup → sale → restart | Playwright Electron | `npm run test:desktop`, CI |
 | Web smoke (new) | built bundle: intake → reload persistence → sale, CSP clean | Playwright Chromium | `npm run test:web`, CI `web` job |
@@ -205,8 +292,10 @@ test or without its acceptance criteria; a failing browser smoke fails CI.
 
 ## 7. Git and iteration workflow
 
-- Work stays on `features`; each phase is one or more commits with clear messages
-  (`feat(web): …`, `refactor(desk): …`, `ci(pages): …`).
+- Work stays on `features`; each phase is one or more commits with zone-scoped messages
+  (`feat(shared): …`, `feat(desktop): …`, `feat(web): …`, `ci(pages): …`).
+- `.github/pull_request_template.md` carries the zone checkbox (shared / desktop only / web only)
+  and an "contract suite updated if behavior changed" item.
 - Phase 1 (touches desktop store) and Phase 5 (deployment) get their own PRs to `main`;
   other phases can ride in one combined PR if preferred. CI must be green before merge.
 - Pages deploy happens only on merge to `main`; `features` stays preview-free (Pages free
@@ -218,7 +307,7 @@ test or without its acceptance criteria; a failing browser smoke fails CI.
 
 ## 8. Decisions log
 
-Resolved before Phase 1:
+Resolved:
 
 | # | Question | Decision |
 |---|---|---|
@@ -227,13 +316,24 @@ Resolved before Phase 1:
 | Q3 | Sample data | Approved: "Load sample data" button seeding two near-realistic coins (one Roman, one Greek), fixture-shaped. |
 | Q4 | `Snapshot.platform` field | Approved: additive field, `"desktop"` / `"web"`. |
 | Q5 | "Reset demo data" button scope | In scope for Phase 3 (clears IndexedDB desk + blobs and reloads), not deferred. |
-| Q6 | GitHub Pages configuration | **Open** — to be discussed in the next decisions round, before Phase 5. |
+| Q6 | GitHub Pages configuration | Resolved in parts — see Q6.1–Q6.6 below. |
+| Q7 | Repository organization (product vs demo) | Proposed in §4 (three-zone layout + drift controls) — awaiting confirmation before Phase 1. |
+
+Q6 sub-decisions:
+
+| # | Sub-decision | Decision |
+|---|---|---|
+| Q6.1 | Pages source | GitHub Actions (`pages.yml` builds and deploys `dist-web/`) |
+| Q6.2 | URL / custom domain | Default project URL `https://joewittlich.github.io/coin-inventory/`; no custom domain |
+| Q6.3 | Repo visibility | Public for now; revisit if the repo is ever made private (fallbacks: mirror `dist-web` to a public repo, or Cloudflare Pages/Netlify) |
+| Q6.4 | Deploy trigger + path filter | **Deferred** — decide before Phase 5 (recommendation: push to `main` with path filter + `workflow_dispatch`) |
+| Q6.5 | Environment / deploy approval | Automatic deploy, no required reviewer |
+| Q6.6 | Preview deployments | Single live demo environment; no PR previews |
 
 Still open:
 
-- Q6 — GitHub Pages setup: Pages source setting (GitHub Actions vs branch), repo visibility
-  implications, deploy trigger/path filter, environment/deploy approval protection, custom
-  domain. See discussion notes when decided.
+- **Q6.4** — deploy trigger + path filter (Phase 5 prerequisite).
+- **Q7** — confirm the three-zone layout in §4 (Phase 1 prerequisite).
 
 ---
 
@@ -241,8 +341,9 @@ Still open:
 
 | Risk | Likelihood | Mitigation |
 |---|---|---|
-| Web rules drift from desktop `Store` | med | D2 shared `core.ts`; parity tests on both stores; desktop smoke unchanged |
-| Phase 1 refactor breaks desktop behavior | low–med | pure refactor; existing `store.test.ts` + Electron smoke gate it; keep SQL/schema untouched |
+| Web rules drift from desktop `Store` | low | one `src/shared/desk-core.ts`; shared `desk-contract` run against both adapters; boundary test; CI runs desktop + web jobs on every push |
+| Phase 1 zone move breaks desktop paths/packaging | med | mechanical commit-by-commit refactor; `npm test` + `npm run test:desktop` + `npm run package` asar check gate it |
+| Phase 1 refactor breaks desktop behavior | low–med | pure refactor; existing contract tests + Electron smoke gate it; keep SQL/schema untouched |
 | IndexedDB unavailable / quota (private mode, 20 MB photos) | low | memory fallback + warning banner; keep 20 MB limit; document quota |
 | CSP breaks under blob/data URLs | low | keep data-URL strategy (already allowed by `img-src data:`); smoke asserts no CSP violations |
 | Pages subpath asset breakage | low | relative URLs already used; verify deployed URL in Phase 5 checklist |
@@ -259,3 +360,5 @@ Still open:
 - Multi-tab safety (BroadcastChannel or storage-event refresh).
 - `codesign`/Azure signing for the desktop installer (separate track).
 - Optional: a "try the pricing calculator only" static page for the README homepage.
+- Promote the zone layout to npm workspaces (`apps/desktop`, `apps/web`, `packages/shared`) if the
+  targets gain separate tooling or release cadences.
