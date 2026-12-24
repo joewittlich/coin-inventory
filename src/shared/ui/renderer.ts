@@ -1,5 +1,5 @@
-import { costOf, feeFor, flipFor, listingPrice, validateCoin, validateSale, validateSettings } from "./domain";
-import { Coin, CoinInput, DeskAPI, Result, SaleInput, SERIES, Snapshot } from "./types";
+import { costOf, feeFor, flipFor, listingPrice, validateCoin, validateSale, validateSettings } from "../domain";
+import { Coin, CoinInput, DeskAPI, Result, SaleInput, SERIES, Snapshot } from "../types";
 
 declare global { interface Window { desk: DeskAPI } }
 let state: Snapshot;
@@ -147,10 +147,16 @@ function show(view: "inventory" | "editor" | "settings"): void {
   el("settings-nav").classList.toggle("active", view === "settings");
 }
 
+function applyPlatformLabels(): void {
+  if (state.platform !== "webdemo") return;
+  el("backup-btn").textContent = "Download data copy";
+  el("backup-help").textContent = "Downloads a JSON data copy of settings, coins and sales. Photos and invoices are not included in the copy and stay in this browser only.";
+}
 async function refresh(): Promise<void> {
   state = unwrap(await window.desk.snapshot());
+  applyPlatformLabels();
   renderInventory();
-  el("data-path").textContent = `Data folder: ${state.dataPath}`;
+  el("data-path").textContent = state.platform === "webdemo" ? `Data: ${state.dataPath}` : `Data folder: ${state.dataPath}`;
 }
 function renderInventory(): void {
   const unsold = state.coins.filter(c => c.status !== "Sold");
@@ -253,6 +259,7 @@ async function renderAttachments(): Promise<void> {
 function canLeave(): boolean {
   return !dirty || window.confirm("Discard unsaved coin changes?");
 }
+export function startRenderer(): void {
 click("inventory-nav", () => { if (canLeave()) { dirty = false; show("inventory"); } });
 click("new-nav", () => { if (canLeave()) return edit(null); });
 click("add-btn", () => edit(null));
@@ -263,7 +270,7 @@ click("settings-nav", () => {
   fields("settings-fields", [{ name: "currency", label: "Currency code (two-decimal currencies, e.g. USD)", required: true }, ...pricingFields.filter(f => f.name !== "desiredNet")], state.settings);
   show("settings");
 });
-click("backup-btn", async () => { const folder = unwrap(await window.desk.backup()); if (folder) notify(`Verified backup saved: ${folder}`); });
+click("backup-btn", async () => { const folder = unwrap(await window.desk.backup()); if (folder) notify(state.platform === "webdemo" ? `Data copy downloaded: ${folder}` : `Verified backup saved: ${folder}`); });
 click("export-btn", async () => { const file = unwrap(await window.desk.exportInventory()); if (file) notify(`Private inventory exported: ${file}`); });
 click("print-flip", () => {
   if (!selected || selected.status !== "Sold") coinValue();
@@ -340,3 +347,8 @@ click("sale-confirm-save", async () => {
   await refresh(); await edit(coin); notify(`${coin.stockNumber} marked Sold; sale saved and verified.`);
 });
 void run(refresh);
+}
+
+export async function reload(): Promise<void> {
+  await refresh();
+}

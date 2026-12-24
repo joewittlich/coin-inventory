@@ -2,8 +2,13 @@ import { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { Attachment, AttachmentKind, Coin, Settings, Snapshot } from "./types";
-import { feeFor, validateCoin, validateSale, validateSettings } from "./domain";
+import { Attachment, AttachmentKind, Coin, Settings, Snapshot } from "../shared/types";
+import { validateCoin, validateSale, validateSettings } from "../shared/domain";
+import {
+  DEFAULT_SETTINGS, assertCoinEditable, assertEditStatusAllowed, assertNewCoinAllowed, assertSaleDateAfterReceipt,
+  assertSettingsChange, assertSellable, attachmentStoredName, buildSale, prepareAttachment, resolveAttachmentKind,
+  stockNumberFor
+} from "../shared/desk-core";
 
 interface CoinRow extends Record<string, SQLOutputValue> { id: number; stock_number: string; data: string; created_at: string; updated_at: string; sale: string | null }
 interface AttachmentRow extends Record<string, SQLOutputValue> { id: number; coin_id: number; kind: AttachmentKind; original_name: string; stored_name: string; mime: string }
@@ -34,9 +39,7 @@ export class Store {
       );
       PRAGMA user_version=1;
     `);
-    this.db.prepare("INSERT OR IGNORE INTO settings(id,data) VALUES(1,?)").run(JSON.stringify({
-      currency: "USD", platform: "Direct sale", feeBps: 0, fixedFee: 0
-    }));
+    this.db.prepare("INSERT OR IGNORE INTO settings(id,data) VALUES(1,?)").run(JSON.stringify(DEFAULT_SETTINGS));
     this.verify();
   }
 
@@ -47,6 +50,10 @@ export class Store {
     this.settings();
   }
 
+  private hasStock(): boolean {
+    return Boolean(this.db.prepare("SELECT id FROM coins LIMIT 1").get());
+  }
+
   settings(): Settings {
     const row = this.db.prepare("SELECT data FROM settings WHERE id=1").get();
     if (!row || typeof row.data !== "string") throw new Error("Settings are missing.");
@@ -55,8 +62,7 @@ export class Store {
 
   saveSettings(value: unknown): Settings {
     const settings = validateSettings(value);
-    if (settings.currency !== this.settings().currency && this.db.prepare("SELECT id FROM coins LIMIT 1").get())
-      throw new Error("Currency cannot change after stock is entered. Version one does not convert currencies.");
+    assertSettingsChange(this.settings(), settings, this.hasStock());
     this.db.prepare("UPDATE settings SET data=? WHERE id=1").run(JSON.stringify(settings));
     return settings;
   }
@@ -76,19 +82,19 @@ export class Store {
   snapshot(): Snapshot {
     const coins = (this.db.prepare("SELECT * FROM coins ORDER BY id DESC").all() as CoinRow[]).map(r => this.decode(r));
     const attachments = (this.db.prepare("SELECT * FROM attachments ORDER BY id").all() as AttachmentRow[]).map(r => this.decodeAttachment(r));
-    return { settings: this.settings(), coins, attachments, dataPath: this.dataPath };
+    return { settings: this.settings(), coins, attachments, dataPath: this.dataPath, platform: "desktop" };
   }
 
   saveCoin(id: number | null, value: unknown): Coin {
     const input = validateCoin(value);
     const now = new Date().toISOString();
     if (id === null) {
-      if (input.status === "Sold") throw new Error("Create inventory first, then record a sale.");
+      assertNewCoinAllowed(input);
       this.db.exec("BEGIN IMMEDIATE");
       try {
         const result = this.db.prepare("INSERT INTO coins(data,created_at,updated_at) VALUES(?,?,?)").run(JSON.stringify(input), now, now);
         id = Number(result.lastInsertRowid);
-        const stockNumber = `CD-${String(id).padStart(4, "0")}`;
+        const stockNumber = stockNumberFor(id);
         this.db.prepare("UPDATE coins SET stock_number=? WHERE id=?").run(stockNumber, id);
         const saved = this.coin(id);
         this.db.exec("COMMIT");
@@ -99,20 +105,18 @@ export class Store {
       }
     }
     const existing = this.coin(id);
-    if (existing.status === "Sold") throw new Error("Sold records are locked to preserve the recorded sale.");
-    if (input.status === "Sold") throw new Error("Use Record sale to sell a coin.");
+    assertCoinEditable(existing);
+    assertEditStatusAllowed(input);
     this.db.prepare("UPDATE coins SET data=?,updated_at=? WHERE id=?").run(JSON.stringify(input), now, id);
     return this.coin(id);
   }
 
   sellCoin(id: number, value: unknown): Coin {
     const coin = this.coin(id);
-    if (coin.sale || coin.status === "Sold") throw new Error("This coin has already been sold.");
-    if (coin.status === "Purchased") throw new Error("Record receipt of the coin before selling it.");
+    assertSellable(coin);
     const input = validateSale(value);
-    if (input.soldDate < coin.receivedDate) throw new Error("Sale date cannot precede receipt date.");
-    const fee = feeFor(input.grossPrice, input.feeBps, input.fixedFee);
-    const sale = { ...input, fee, net: input.grossPrice - fee - input.otherCosts };
+    assertSaleDateAfterReceipt(coin, input);
+    const sale = buildSale(input);
     const updated = validateCoin({ ...coin, status: "Sold" });
     this.db.prepare("UPDATE coins SET data=?,sale=?,updated_at=? WHERE id=? AND sale IS NULL").run(
       JSON.stringify(updated), JSON.stringify(sale), new Date().toISOString(), id);
@@ -140,25 +144,17 @@ export class Store {
 
   addAttachment(coinId: number, kind: AttachmentKind, source: string): Attachment {
     this.coin(coinId);
-    if (!["obverse", "reverse", "invoice", "other"].includes(kind)) throw new Error("Invalid attachment kind.");
+    resolveAttachmentKind(kind);
     const info = statSync(source);
-    if (!info.isFile() || info.size > 20 * 1024 * 1024 || info.size === 0) throw new Error("Choose a nonempty file of at most 20 MB.");
-    const ext = path.extname(source).toLowerCase();
-    const mime = ({ ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".pdf": "application/pdf" } as Record<string, string>)[ext];
-    if (!mime || ((kind === "obverse" || kind === "reverse") && mime === "application/pdf"))
-      throw new Error("Photos must be JPEG, PNG, or WebP. Invoices / other files may also be PDF.");
+    if (!info.isFile()) throw new Error("Choose a nonempty file of at most 20 MB.");
     const bytes = readFileSync(source);
-    const valid = mime === "image/jpeg" ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 :
-      mime === "image/png" ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) :
-      mime === "image/webp" ? bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP" :
-      bytes.subarray(0, 5).toString() === "%PDF-";
-    if (!valid) throw new Error("File contents do not match the selected image / PDF extension.");
-    const storedName = `${coinId}-${kind}-${randomUUID()}${ext}`;
+    const prepared = prepareAttachment(kind, source, bytes);
+    const storedName = attachmentStoredName(coinId, prepared.kind, prepared.ext, randomUUID());
     const target = path.join(this.attachmentsPath, storedName);
-    copyFileSync(source, target);
+    writeFileSync(target, bytes);
     try {
       const result = this.db.prepare("INSERT INTO attachments(coin_id,kind,original_name,stored_name,mime) VALUES(?,?,?,?,?)").run(
-        coinId, kind, path.basename(source), storedName, mime);
+        coinId, prepared.kind, path.basename(source), storedName, prepared.mime);
       return this.attachment(Number(result.lastInsertRowid));
     } catch (error) {
       rmSync(target);
