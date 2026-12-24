@@ -1,4 +1,4 @@
-import { DeskDocument } from "../shared/types";
+import { DeskDocument, LegacyDeskDocument } from "../shared/types";
 import { DeskStorage } from "./storage";
 
 const DB_NAME = "coin-dealer-desk";
@@ -38,8 +38,8 @@ export class IdbStorage implements DeskStorage {
     });
   }
 
-  async load(): Promise<DeskDocument | null> {
-    const doc = await this.run<DeskDocument | undefined>("desk", "readonly", store => store.get(DOC_KEY));
+  async load(): Promise<DeskDocument | LegacyDeskDocument | null> {
+    const doc = await this.run<DeskDocument | LegacyDeskDocument | undefined>("desk", "readonly", store => store.get(DOC_KEY));
     return doc ?? null;
   }
   async save(document: DeskDocument): Promise<void> {

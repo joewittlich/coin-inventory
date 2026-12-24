@@ -36,6 +36,26 @@ export interface CoinInput {
   platform: string;
   feeBps: number;
   fixedFee: number;
+  customValues?: Record<string, string>;
+}
+export type CustomFieldType = "text" | "textarea" | "date" | "number" | "dropdown";
+export interface BuiltinField {
+  id: string;
+  label: string;
+  visible: boolean;
+}
+export interface CustomField {
+  id: string;
+  label: string;
+  type: CustomFieldType;
+  visible: boolean;
+  public: boolean;
+  options: string[];
+}
+export interface Profile {
+  builtins: BuiltinField[];
+  customFields: CustomField[];
+  ticketTemplate: string | null;
 }
 export interface SaleInput {
   soldDate: string;
@@ -72,6 +92,7 @@ export interface Attachment {
 export type Platform = "desktop" | "webdemo";
 export interface Snapshot {
   settings: Settings;
+  profile: Profile;
   coins: Coin[];
   attachments: Attachment[];
   dataPath: string;
@@ -86,19 +107,22 @@ export interface CoinRecord {
   updatedAt: string;
 }
 export interface DeskDocument {
-  schemaVersion: 1;
+  schemaVersion: 2;
   settings: Settings;
+  profile: Profile;
   coins: CoinRecord[];
   attachments: Attachment[];
   nextCoinId: number;
   nextAttachmentId: number;
 }
+export type LegacyDeskDocument = Omit<DeskDocument, "schemaVersion" | "profile"> & { schemaVersion: 1 };
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export interface DeskAPI {
   snapshot(): Promise<Result<Snapshot>>;
   saveCoin(id: number | null, input: CoinInput): Promise<Result<Coin>>;
   sellCoin(id: number, input: SaleInput): Promise<Result<Coin>>;
   saveSettings(settings: Settings): Promise<Result<Settings>>;
+  saveProfile(profile: Profile): Promise<Result<Profile>>;
   addAttachment(id: number, kind: AttachmentKind): Promise<Result<boolean>>;
   openAttachment(id: number): Promise<Result<void>>;
   photo(id: number): Promise<Result<string>>;

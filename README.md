@@ -121,6 +121,36 @@ Other sale costs reduce realized net and profit; they are not included in the
 pre-sale net target. Actual sale proceeds may be negative if fees exceed the price.
 This is inventory bookkeeping, not tax or accounting advice.
 
+## Profile and flip tickets
+
+Open **Profile & ticket** to configure your inventory fields and the public flip.
+There is one profile per installation (or per browser in the demo).
+
+- Rename built-in fields and reorder them within their sections. Optional fields
+  can be hidden; fields needed by the inventory and sales workflow remain visible.
+- Add custom text, long-text, date, number, or dropdown fields. Dropdown options
+  are entered one per line. Numbers use a decimal point when needed.
+- Hiding a field does not delete its existing values. A saved custom field cannot
+  be deleted or have its type changed; hide it instead. If a dropdown option is
+  removed, previously saved values remain available on existing coins.
+- Custom fields are private by default. Mark one **Public** before it can be
+  inserted in a public flip. Check your labels, field values, and fixed ticket
+  text for sensitive information before printing.
+
+The original ticket format is the default. To create your own, clear **Use the
+original standard / Roman Republic format**, enter the desired lines, and use
+the public-field picker and **Insert field** button. Empty values appear as `?`;
+line breaks within a field are converted to spaces. A new coin's stock number
+appears as `?` until the coin is saved. The preview uses the newest
+coin when one exists. A changed template applies to previews and prints for all
+coins, including sold coins, without changing their saved records. Physical
+ticket size and font are not configurable yet.
+
+Profiles and custom values are included in desktop backups and private exports.
+Existing databases and demo data are upgraded automatically with the original
+profile and ticket as defaults. Back up your desktop data before upgrading:
+older versions of the app cannot open an upgraded database.
+
 ## Coin-cabinet rules carried forward
 
 - Persistent stock numbers, no deletion or number reuse, reattribution in place.
@@ -128,8 +158,10 @@ This is inventory bookkeeping, not tax or accounting advice.
 - Issue date, series, obverse / reverse, module, clock-format die axis and primary
   catalog reference remain separate fields. Secondary references belong in notes.
 - Review before saving; a save is not certification of an identification.
-- The public flip omits prices, source, private notes and customer data. Standard
-  flips have eight lines; Roman moneyer issues have the nine-line Republic format.
+- The default public flip omits prices, source, private notes and customer data.
+  Custom tickets offer public fields only, though custom text must still be
+  reviewed. Default standard flips have eight lines; Roman moneyer issues have
+  the nine-line Republic format.
   For anonymous folles, manually supply the issuing authority and the denomination
   `AE Follis, Anonymous Class X`. The dealer must review all attribution and flip text.
 - Optional dealer photos are explicitly stored locally, unlike transient photos
@@ -161,8 +193,8 @@ To recover:
    those from one complete verified backup. Do not mix backups.
 4. Reopen the app and check inventory and attachments.
 
-**Private export** writes versioned JSON with all coin and sale records, settings
-and attachment metadata. It includes prices and customer information, excludes
+**Private export** writes versioned JSON with all coin and sale records, settings,
+profile and attachment metadata. It includes prices and customer information, excludes
 attachment bytes, and is **not** a backup or the public `cc-catalog` handoff format.
 
 There is no app-level encryption or password protection. Protect the OS account,

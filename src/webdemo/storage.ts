@@ -1,10 +1,10 @@
-import { DeskDocument } from "../shared/types";
+import { DeskDocument, LegacyDeskDocument } from "../shared/types";
 
 // Persistence boundary for the webdemo desk. The real IndexedDB adapter and the
 // in-memory adapter used by tests (and as a fallback) implement this.
 
 export interface DeskStorage {
-  load(): Promise<DeskDocument | null>;
+  load(): Promise<DeskDocument | LegacyDeskDocument | null>;
   save(document: DeskDocument): Promise<void>;
   putBlob(name: string, blob: Blob): Promise<void>;
   getBlob(name: string): Promise<Blob | null>;

@@ -1,5 +1,6 @@
-import { costOf, feeFor, flipFor, listingPrice, validateCoin, validateSale, validateSettings } from "../domain";
-import { Coin, CoinInput, DeskAPI, Result, SaleInput, SERIES, Snapshot } from "../types";
+import { costOf, feeFor, listingPrice, validateCoin, validateSale, validateSettings } from "../domain";
+import { BUILTIN_FIELDS, profileFlip, ticketFields, validateCustomValues, validateProfile } from "../profile";
+import { Coin, CoinInput, CustomFieldType, DeskAPI, Profile, Result, SaleInput, Snapshot } from "../types";
 
 declare global { interface Window { desk: DeskAPI } }
 let state: Snapshot;
@@ -9,6 +10,8 @@ let pendingSale: SaleInput | null = null;
 let busy = false;
 let dirty = false;
 let photoGeneration = 0;
+let profileDraft: Profile;
+let currentView: "inventory" | "editor" | "settings" | "profile" = "inventory";
 
 function el<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.querySelector<T>(`#${id}`);
@@ -53,33 +56,25 @@ function formValues(formId: string, monetary: string[]): Record<string, unknown>
   return value;
 }
 const coinMoney = ["purchasePrice", "buyerPremium", "shipping", "tax", "desiredNet", "fixedFee"];
-function coinValue(): CoinInput { return validateCoin(formValues("coin-form", coinMoney)); }
+function coinValue(): CoinInput {
+  const form = new FormData(el<HTMLFormElement>("coin-form"));
+  const customValues = { ...(selected?.customValues ?? {}) };
+  for (const field of state.profile.customFields) {
+    if (field.visible) {
+      const value = form.get(field.id);
+      if (typeof value !== "string") throw new Error(`Missing field: ${field.label}`);
+      customValues[field.id] = value;
+    }
+  }
+  return validateCoin({ ...(selected ?? blankCoin()), ...formValues("coin-form", coinMoney),
+    customValues: validateCustomValues(customValues, state.profile, selected?.customValues) });
+}
 function saleValue(): SaleInput { return validateSale(formValues("sale-form", ["grossPrice", "fixedFee", "otherCosts"])); }
 
 interface Field {
   name: string; label: string; type?: "date" | "money" | "percent" | "textarea"; options?: readonly string[]; required?: boolean; wide?: boolean;
 }
-const coinFields: Field[] = [
-  { name: "name", label: "Name / authority *", required: true }, { name: "title", label: "Rank / type *", required: true },
-  { name: "series", label: "Series", options: SERIES }, { name: "confidence", label: "Attribution confidence", options: ["High", "Medium", "Low", "?"] },
-  { name: "dateStruck", label: "Issue date (not reign span)" }, { name: "denomination", label: "Denomination" },
-  { name: "mint", label: "Mint" }, { name: "mintmark", label: "Mintmark" },
-  { name: "obverse", label: "Obverse legend / type", type: "textarea" }, { name: "reverse", label: "Reverse legend / type", type: "textarea" },
-  { name: "diameter", label: "Diameter (mm)" }, { name: "weight", label: "Weight (g)" },
-  { name: "dieAxis", label: "Die axis (e.g. 6H)" }, { name: "catalogRef", label: "Primary catalog reference" },
-  { name: "notes", label: "Private notes / alternatives / secondary references", type: "textarea", wide: true }
-];
-const purchaseFields: Field[] = [
-  { name: "source", label: "Auction house / purchase source" }, { name: "auctionLot", label: "Auction lot / invoice reference" },
-  { name: "acquiredDate", label: "Purchase date *", type: "date", required: true }, { name: "receivedDate", label: "Receipt date", type: "date" },
-  { name: "status", label: "Inventory status", options: ["Purchased", "Received", "Listed"] },
-  { name: "purchasePrice", label: "Hammer / purchase price", type: "money" }, { name: "buyerPremium", label: "Buyer premium (amount)", type: "money" },
-  { name: "shipping", label: "Purchase shipping", type: "money" }, { name: "tax", label: "Purchase tax", type: "money" }
-];
-const pricingFields: Field[] = [
-  { name: "desiredNet", label: "Desired net proceeds", type: "money" }, { name: "platform", label: "Sale platform *", required: true },
-  { name: "feeBps", label: "Platform fee (%)", type: "percent" }, { name: "fixedFee", label: "Fixed platform fee", type: "money" }
-];
+const pricingFields: Field[] = BUILTIN_FIELDS.filter(field => field.group === "pricing");
 const saleFields: Field[] = [
   { name: "soldDate", label: "Sale date *", type: "date", required: true }, { name: "grossPrice", label: "Actual gross price sold", type: "money" },
   { name: "platform", label: "Actual sale platform *", required: true }, { name: "feeBps", label: "Actual platform fee (%)", type: "percent" },
@@ -116,6 +111,150 @@ function fields(container: string, definitions: Field[], values: object): void {
     label.append(input); target.append(label);
   }
 }
+
+function appendCustomFields(coin: CoinInput): void {
+  const target = el("coin-fields");
+  for (const field of state.profile.customFields.filter(item => item.visible)) {
+    const label = document.createElement("label");
+    label.textContent = field.label;
+    const value = coin.customValues?.[field.id] ?? "";
+    let input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+    if (field.type === "dropdown") {
+      input = document.createElement("select");
+      for (const option of ["", ...field.options, ...(value && !field.options.includes(value) ? [value] : [])]) {
+        const node = document.createElement("option"); node.value = option; node.textContent = option || "—"; input.append(node);
+      }
+    } else if (field.type === "textarea") {
+      input = document.createElement("textarea");
+      label.className = "wide";
+    } else {
+      input = document.createElement("input");
+      input.type = field.type === "date" ? "date" : "text";
+      if (field.type === "number") input.inputMode = "decimal";
+    }
+    input.name = field.id;
+    input.value = value;
+    label.append(input);
+    target.append(label);
+  }
+}
+
+function profileInput(row: HTMLElement, key: string): HTMLInputElement | HTMLTextAreaElement {
+  const input = row.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-field="${key}"]`);
+  if (!input) throw new Error("Missing profile field control.");
+  return input;
+}
+
+function profileCheckbox(row: HTMLElement, key: string): HTMLInputElement {
+  const input = row.querySelector<HTMLInputElement>(`input[type="checkbox"][data-field="${key}"]`);
+  if (!input) throw new Error("Missing profile field control.");
+  return input;
+}
+
+function readProfileDraft(): void {
+  for (const row of el("profile-builtins").querySelectorAll<HTMLElement>(".profile-row")) {
+    const field = profileDraft.builtins.find(item => item.id === row.dataset.id);
+    if (!field) throw new Error("Unknown profile field.");
+    field.label = profileInput(row, "label").value;
+    const visible = row.querySelector<HTMLInputElement>('[data-field="visible"]');
+    if (visible) field.visible = visible.checked;
+  }
+  for (const row of el("profile-custom").querySelectorAll<HTMLElement>(".profile-row")) {
+    const field = profileDraft.customFields.find(item => item.id === row.dataset.id);
+    if (!field) throw new Error("Unknown custom field.");
+    field.label = profileInput(row, "label").value;
+    field.visible = profileCheckbox(row, "visible").checked;
+    field.public = profileCheckbox(row, "public").checked;
+    if (field.type === "dropdown")
+      field.options = profileInput(row, "options").value.split(/\r?\n/).map(option => option.trim()).filter(Boolean);
+  }
+  profileDraft.ticketTemplate = el<HTMLInputElement>("ticket-default").checked ? null : el<HTMLTextAreaElement>("ticket-template").value;
+}
+
+function profileLabel(title: string, key: string, value: string): HTMLLabelElement {
+  const label = document.createElement("label"); label.textContent = title;
+  const input = document.createElement("input"); input.dataset.field = key; input.value = value;
+  label.append(input); return label;
+}
+
+function profileCheck(title: string, key: string, checked: boolean): HTMLLabelElement {
+  const label = document.createElement("label"); label.className = "check";
+  const input = document.createElement("input"); input.type = "checkbox"; input.dataset.field = key; input.checked = checked;
+  label.append(input, document.createTextNode(title)); return label;
+}
+
+function moveButton(title: string, action: () => void): HTMLButtonElement {
+  const button = document.createElement("button"); button.type = "button"; button.textContent = title;
+  button.addEventListener("click", () => { void run(() => { readProfileDraft(); action(); dirty = true; renderProfile(); }); });
+  return button;
+}
+
+function renderProfile(): void {
+  const builtins = el("profile-builtins"); builtins.replaceChildren();
+  for (const group of ["coin", "purchase", "pricing"] as const) {
+    const heading = document.createElement("h4"); heading.textContent = group === "coin" ? "Coin record" : group === "purchase" ? "Purchase & receipt" : "Sale target";
+    builtins.append(heading);
+    const items = profileDraft.builtins.filter(item => BUILTIN_FIELDS.find(def => def.name === item.id)?.group === group);
+    items.forEach((field, index) => {
+      const definition = BUILTIN_FIELDS.find(item => item.name === field.id);
+      if (!definition) throw new Error("Unknown profile field.");
+      const row = document.createElement("div"); row.className = "profile-row"; row.dataset.id = field.id;
+      row.append(profileLabel(`Name for ${definition.label}`, "label", field.label));
+      if (definition.hideable) row.append(profileCheck("Show", "visible", field.visible));
+      const move = (offset: number) => {
+        const a = profileDraft.builtins.findIndex(item => item.id === field.id);
+        const other = items[index + offset];
+        if (!other) return;
+        const b = profileDraft.builtins.findIndex(item => item.id === other.id);
+        [profileDraft.builtins[a], profileDraft.builtins[b]] = [profileDraft.builtins[b]!, profileDraft.builtins[a]!];
+      };
+      const up = moveButton("↑", () => move(-1)); up.disabled = index === 0; up.setAttribute("aria-label", `Move ${field.label} up`);
+      const down = moveButton("↓", () => move(1)); down.disabled = index === items.length - 1; down.setAttribute("aria-label", `Move ${field.label} down`);
+      row.append(up, down); builtins.append(row);
+    });
+  }
+  const custom = el("profile-custom"); custom.replaceChildren();
+  profileDraft.customFields.forEach((field, index) => {
+    const row = document.createElement("div"); row.className = "profile-row"; row.dataset.id = field.id;
+    row.append(profileLabel(`Field name (${field.type})`, "label", field.label),
+      profileCheck("Show", "visible", field.visible), profileCheck("Public", "public", field.public));
+    const move = (offset: number) => {
+      const other = index + offset;
+      if (other < 0 || other >= profileDraft.customFields.length) return;
+      [profileDraft.customFields[index], profileDraft.customFields[other]] = [profileDraft.customFields[other]!, profileDraft.customFields[index]!];
+    };
+    const up = moveButton("↑", () => move(-1)); up.disabled = index === 0; up.setAttribute("aria-label", `Move ${field.label} up`);
+    const down = moveButton("↓", () => move(1)); down.disabled = index === profileDraft.customFields.length - 1; down.setAttribute("aria-label", `Move ${field.label} down`);
+    row.append(up, down);
+    if (!state.profile.customFields.some(existing => existing.id === field.id)) {
+      row.append(moveButton("Remove", () => { profileDraft.customFields = profileDraft.customFields.filter(item => item.id !== field.id); }));
+    }
+    if (field.type === "dropdown") {
+      const label = document.createElement("label"); label.className = "profile-options"; label.textContent = "Dropdown options (one per line)";
+      const textarea = document.createElement("textarea"); textarea.dataset.field = "options"; textarea.value = field.options.join("\n");
+      label.append(textarea); row.append(label);
+    }
+    custom.append(row);
+  });
+  updateTicketEditor();
+}
+
+function updateTicketEditor(): void {
+  const defaultTicket = el<HTMLInputElement>("ticket-default").checked;
+  el<HTMLTextAreaElement>("ticket-template").disabled = defaultTicket;
+  el<HTMLButtonElement>("ticket-insert").disabled = defaultTicket;
+  const select = el<HTMLSelectElement>("ticket-field"); const selectedField = select.value;
+  select.replaceChildren(...ticketFields(profileDraft).map(field => {
+    const option = document.createElement("option"); option.value = field.id; option.textContent = field.label; return option;
+  }));
+  if ([...select.options].some(option => option.value === selectedField)) select.value = selectedField;
+  try {
+    const profile = validateProfile(profileDraft, state.profile);
+    el("ticket-preview").textContent = profileFlip(state.coins[0] ?? blankCoin(), profile);
+  } catch (error) {
+    el("ticket-preview").textContent = error instanceof Error ? error.message : String(error);
+  }
+}
 function pricingText(coin: CoinInput): string {
   const gross = listingPrice(coin.desiredNet, coin.feeBps, coin.fixedFee);
   const fee = feeFor(gross, coin.feeBps, coin.fixedFee);
@@ -124,7 +263,7 @@ function pricingText(coin: CoinInput): string {
 function preview(): void {
   try {
     const coin = coinValue();
-    el("flip-preview").textContent = flipFor(coin);
+    el("flip-preview").textContent = profileFlip({ ...coin, stockNumber: selected?.stockNumber }, state.profile);
     el("pricing-preview").textContent = pricingText(coin);
   } catch (error) {
     el("pricing-preview").textContent = error instanceof Error ? error.message : String(error);
@@ -139,12 +278,14 @@ function salePreview(): void {
   } catch (error) { el("sale-preview").textContent = error instanceof Error ? error.message : String(error); }
 }
 
-function show(view: "inventory" | "editor" | "settings"): void {
-  for (const name of ["inventory", "editor", "settings"]) el(`${name}-view`).hidden = name !== view;
-  el("page-title").textContent = view === "inventory" ? "Inventory" : view === "settings" ? "Platform & settings" : selected ? selected.stockNumber : "New auction purchase";
+function show(view: "inventory" | "editor" | "settings" | "profile"): void {
+  currentView = view;
+  for (const name of ["inventory", "editor", "settings", "profile"]) el(`${name}-view`).hidden = name !== view;
+  el("page-title").textContent = view === "inventory" ? "Inventory" : view === "settings" ? "Platform & settings" : view === "profile" ? "Profile & ticket" : selected ? selected.stockNumber : "New auction purchase";
   el("inventory-nav").classList.toggle("active", view === "inventory");
   el("new-nav").classList.toggle("active", view === "editor");
   el("settings-nav").classList.toggle("active", view === "settings");
+  el("profile-nav").classList.toggle("active", view === "profile");
 }
 
 function applyPlatformLabels(): void {
@@ -210,16 +351,22 @@ async function edit(coin: Coin | null): Promise<void> {
   dirty = false;
   selected = coin;
   const value = coin ?? blankCoin();
-  fields("coin-fields", coinFields, value);
-  fields("purchase-fields", purchaseFields.map(f => f.name === "status" && coin?.status === "Sold" ? { ...f, options: ["Sold"] } : f), value);
-  fields("pricing-fields", pricingFields, value);
+  const configured = state.profile.builtins.filter(field => field.visible).map(field => {
+    const definition = BUILTIN_FIELDS.find(item => item.name === field.id);
+    if (!definition) throw new Error("Unknown profile field.");
+    return { ...definition, label: field.label };
+  });
+  fields("coin-fields", configured.filter(f => f.group === "coin"), value);
+  appendCustomFields(value);
+  fields("purchase-fields", configured.filter(f => f.group === "purchase").map(f => f.name === "status" && coin?.status === "Sold" ? { ...f, options: ["Sold"] } : f), value);
+  fields("pricing-fields", configured.filter(f => f.group === "pricing"), value);
   const locked = coin?.status === "Sold";
   for (const input of el("coin-form").querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")) input.disabled = locked;
   el("save-coin").hidden = locked;
   el("sell-btn").hidden = !coin || locked || coin.status === "Purchased";
   el("stock-label").textContent = coin?.stockNumber ?? "Number assigned on confirmed save";
   if (locked && coin) {
-    el("flip-preview").textContent = flipFor(coin);
+    el("flip-preview").textContent = profileFlip(coin, state.profile);
     el("pricing-preview").textContent = pricingText(coin);
   } else preview();
   show("editor");
@@ -257,18 +404,70 @@ async function renderAttachments(): Promise<void> {
 }
 
 function canLeave(): boolean {
-  return !dirty || window.confirm("Discard unsaved coin changes?");
+  return !dirty || window.confirm(currentView === "profile" ? "Discard unsaved profile changes?" : "Discard unsaved coin changes?");
 }
 export function startRenderer(): void {
 click("inventory-nav", () => { if (canLeave()) { dirty = false; show("inventory"); } });
 click("new-nav", () => { if (canLeave()) return edit(null); });
 click("add-btn", () => edit(null));
 click("cancel-edit", () => { if (canLeave()) { dirty = false; show("inventory"); } });
+click("profile-nav", () => {
+  if (!canLeave()) return;
+  dirty = false;
+  profileDraft = structuredClone(state.profile);
+  el<HTMLInputElement>("ticket-default").checked = profileDraft.ticketTemplate === null;
+  el<HTMLTextAreaElement>("ticket-template").value = profileDraft.ticketTemplate ?? "{{name}}, {{title}}\n{{dateStruck}}\n{{mint}}\nOBV: {{obverse}}\nREV: {{reverse}}\n{{denomination}}\n{{catalogRef}}";
+  renderProfile();
+  show("profile");
+});
 click("settings-nav", () => {
   if (!canLeave()) return;
   dirty = false;
   fields("settings-fields", [{ name: "currency", label: "Currency code (two-decimal currencies, e.g. USD)", required: true }, ...pricingFields.filter(f => f.name !== "desiredNet")], state.settings);
   show("settings");
+});
+el("profile-form").addEventListener("input", () => {
+  dirty = true;
+  readProfileDraft();
+  updateTicketEditor();
+});
+el("profile-form").addEventListener("change", () => {
+  dirty = true;
+  readProfileDraft();
+  updateTicketEditor();
+});
+click("profile-add", () => {
+  readProfileDraft();
+  const type = el<HTMLSelectElement>("profile-add-type").value;
+  if (type !== "text" && type !== "textarea" && type !== "date" && type !== "number" && type !== "dropdown")
+    throw new Error("Invalid custom field type.");
+  profileDraft.customFields.push({ id: `custom-${crypto.randomUUID()}`, label: "New field", type: type satisfies CustomFieldType,
+    visible: true, public: false, options: type === "dropdown" ? ["Option 1"] : [] });
+  dirty = true;
+  renderProfile();
+});
+click("ticket-insert", () => {
+  const input = el<HTMLTextAreaElement>("ticket-template");
+  const field = el<HTMLSelectElement>("ticket-field").value;
+  if (!field) throw new Error("Choose a public field.");
+  input.setRangeText(`{{${field}}}`, input.selectionStart, input.selectionEnd, "end");
+  input.focus();
+  dirty = true;
+  readProfileDraft();
+  updateTicketEditor();
+});
+el("profile-form").addEventListener("submit", event => {
+  event.preventDefault();
+  void run(async () => {
+    readProfileDraft();
+    const profile = validateProfile(profileDraft, state.profile);
+    unwrap(await window.desk.saveProfile(profile));
+    dirty = false;
+    await refresh();
+    profileDraft = structuredClone(state.profile);
+    renderProfile();
+    notify("Profile and ticket saved.");
+  });
 });
 click("backup-btn", async () => { const folder = unwrap(await window.desk.backup()); if (folder) notify(state.platform === "webdemo" ? `Data copy downloaded: ${folder}` : `Verified backup saved: ${folder}`); });
 click("export-btn", async () => { const file = unwrap(await window.desk.exportInventory()); if (file) notify(`Private inventory exported: ${file}`); });
@@ -286,7 +485,7 @@ el("coin-form").addEventListener("submit", event => {
   void run(() => {
     pendingCoin = coinValue();
     el("review-description").textContent = `${selected ? `Save changes to ${selected.stockNumber}?` : "Create one permanent stock record for this physical coin?"}\nStatus: ${pendingCoin.status} | Confidence: ${pendingCoin.confidence}\nSource: ${pendingCoin.source || "Not recorded"} | Lot: ${pendingCoin.auctionLot || "Not recorded"}\nPurchased: ${pendingCoin.acquiredDate} | Received: ${pendingCoin.receivedDate || "Not yet received"}`;
-    el("review-flip").textContent = flipFor(pendingCoin);
+    el("review-flip").textContent = profileFlip({ ...pendingCoin, stockNumber: selected?.stockNumber }, state.profile);
     el("review-pricing").textContent = pricingText(pendingCoin);
     el<HTMLDialogElement>("review-dialog").showModal();
   });
