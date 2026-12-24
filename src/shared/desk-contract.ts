@@ -1,0 +1,128 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Attachment, AttachmentKind, Coin, Platform, Settings, Snapshot } from "./types";
+import { sample } from "./test-fixtures";
+
+// Parameterised behavioural contract for a desk backend. The desktop SQLite
+// Store and the webdemo WebDesk must both pass this same suite so behaviour
+// cannot drift between the product and the demo.
+
+export interface ContractDesk {
+  coin(id: number): Coin | Promise<Coin>;
+  snapshot(): Snapshot | Promise<Snapshot>;
+  saveCoin(id: number | null, input: unknown): Coin | Promise<Coin>;
+  sellCoin(id: number, input: unknown): Coin | Promise<Coin>;
+  saveSettings(value: unknown): Settings | Promise<Settings>;
+  addAttachment(coinId: number, kind: AttachmentKind, filename: string, bytes: Uint8Array): Attachment | Promise<Attachment>;
+  readAttachment(id: number): Uint8Array | Promise<Uint8Array>;
+}
+
+export interface ContractHarness {
+  desk: ContractDesk;
+  reopen(): Promise<ContractHarness> | ContractHarness;
+  cleanup(): Promise<void> | void;
+}
+
+export interface ContractHooks {
+  /** Values that differ harmlessly per backend (e.g. the snapshot dataPath label). */
+  dataPathIncludes?: string;
+}
+
+const SALE = {
+  soldDate: "2026-12-15", grossPrice: 20000, platform: "Marketplace", feeBps: 1250, fixedFee: 30, otherCosts: 500,
+  customerName: "Optional buyer", customerContact: "", notes: ""
+};
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const PDF = new TextEncoder().encode("%PDF-1.4\nInvoice sample\n%%EOF");
+
+async function expectError(action: () => unknown, pattern: RegExp): Promise<void> {
+  let error: unknown = null;
+  try { await action(); } catch (caught) { error = caught; }
+  assert.ok(error instanceof Error, `expected an error matching ${pattern}`);
+  assert.match((error as Error).message, pattern);
+}
+
+export function runDeskContract(label: string, create: () => Promise<ContractHarness> | ContractHarness, platform: Platform, hooks: ContractHooks = {}): void {
+  const t = (name: string, fn: () => Promise<void>) => test(`${label}: ${name}`, fn);
+
+  t("defaults: empty desk with default USD settings and a platform-tagged snapshot", async () => {
+    const harness = await create();
+    const desk = harness.desk;
+    try {
+      const snapshot = await desk.snapshot();
+      assert.deepEqual(snapshot.settings, { currency: "USD", platform: "Direct sale", feeBps: 0, fixedFee: 0 });
+      assert.equal(snapshot.coins.length, 0);
+      assert.equal(snapshot.attachments.length, 0);
+      assert.equal(snapshot.platform, platform);
+      if (hooks.dataPathIncludes) assert.ok(snapshot.dataPath.includes(hooks.dataPathIncludes));
+      // Currency can still change while no stock exists.
+      await desk.saveSettings({ currency: "GBP", platform: "Direct sale", feeBps: 0, fixedFee: 0 });
+      assert.equal((await desk.snapshot()).settings.currency, "GBP");
+      await expectError(() => desk.saveSettings({ currency: "JPY", platform: "Direct", feeBps: 0, fixedFee: 0 }), /two decimal/);
+    } finally { await harness.cleanup(); }
+  });
+
+  t("IDs persist across restarts; reattribution stays in place; fee snapshots retained; currency locked with stock", async () => {
+    let harness = await create();
+    try {
+      const desk = harness.desk;
+      const first = await desk.saveCoin(null, sample());
+      assert.equal(first.stockNumber, "CD-0001");
+      const updated = await desk.saveCoin(first.id, { ...sample(), name: "Corrected attribution" });
+      assert.equal(updated.stockNumber, first.stockNumber);
+      await desk.saveSettings({ currency: "USD", platform: "Other", feeBps: 2000, fixedFee: 50 });
+      assert.equal((await desk.coin(first.id)).feeBps, 1250);
+      await expectError(() => desk.saveSettings({ currency: "EUR", platform: "Other", feeBps: 0, fixedFee: 0 }), /Currency cannot change/);
+      await expectError(() => desk.saveCoin(null, { ...sample(), title: "" }), /required/);
+      harness = await harness.reopen();
+      assert.equal((await harness.desk.snapshot()).coins.length, 1);
+      assert.equal((await harness.desk.saveCoin(null, sample())).stockNumber, "CD-0002");
+      assert.equal((await harness.desk.coin(first.id)).name, "Corrected attribution");
+      // A rejected draft never consumes a stock number.
+      await expectError(() => harness.desk.saveCoin(null, { ...sample(), title: "" }), /required/);
+      assert.equal((await harness.desk.saveCoin(null, sample())).stockNumber, "CD-0003");
+    } finally { await harness.cleanup(); }
+  });
+
+  t("sale validates lifecycle, stores actual fees and profit inputs, and prevents duplicates", async () => {
+    const harness = await create();
+    try {
+      const desk = harness.desk;
+      await expectError(() => desk.saveCoin(null, { ...sample(), status: "Sold" }), /Create inventory/);
+      const purchased = await desk.saveCoin(null, { ...sample(), status: "Purchased", receivedDate: "" });
+      await expectError(() => desk.sellCoin(purchased.id, SALE), /receipt/);
+      await desk.saveCoin(purchased.id, sample());
+      await expectError(() => desk.sellCoin(purchased.id, { ...SALE, soldDate: "2026-12-09" }), /precede/);
+      const sold = await desk.sellCoin(purchased.id, SALE);
+      assert.equal(sold.status, "Sold");
+      assert.equal(sold.sale?.fee, 2530);
+      assert.equal(sold.sale?.net, 16970);
+      assert.equal(sold.sale?.customerName, "Optional buyer");
+      await expectError(() => desk.sellCoin(purchased.id, SALE), /already/);
+      await expectError(() => desk.saveCoin(purchased.id, sample()), /locked/);
+    } finally { await harness.cleanup(); }
+  });
+
+  t("attachments validate kind, size and contents; accepted files read back byte-identical", async () => {
+    const harness = await create();
+    try {
+      const desk = harness.desk;
+      const coin = await desk.saveCoin(null, sample());
+      await expectError(() => desk.addAttachment(coin.id, "bogus" as AttachmentKind, "x.png", PNG), /Invalid attachment kind/);
+      await expectError(() => desk.addAttachment(coin.id, "obverse", "invoice.pdf", PDF), /Photos must/);
+      await expectError(() => desk.addAttachment(coin.id, "obverse", "fake.png", new TextEncoder().encode("not an image")), /contents/);
+      await expectError(() => desk.addAttachment(coin.id, "obverse", "empty.png", new Uint8Array(0)), /nonempty file/);
+      await expectError(() => desk.addAttachment(coin.id, "obverse", "huge.png", new Uint8Array(20 * 1024 * 1024 + 1)), /20 MB/);
+      await expectError(() => desk.addAttachment(9999, "invoice", "invoice.pdf", PDF), /Coin not found/);
+      const photo = await desk.addAttachment(coin.id, "obverse", "photo.png", PNG);
+      assert.equal(photo.kind, "obverse");
+      assert.equal(photo.mime, "image/png");
+      assert.equal(photo.originalName, "photo.png");
+      assert.deepEqual(Array.from(await desk.readAttachment(photo.id)), Array.from(PNG));
+      const invoice = await desk.addAttachment(coin.id, "invoice", "invoice.pdf", PDF);
+      assert.equal(invoice.mime, "application/pdf");
+      assert.deepEqual(Array.from(await desk.readAttachment(invoice.id)), Array.from(PDF));
+      assert.equal((await desk.snapshot()).attachments.length, 2);
+    } finally { await harness.cleanup(); }
+  });
+}

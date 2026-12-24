@@ -20,6 +20,10 @@
   </aside>
   <main>
     <div id="notification" role="status" aria-live="polite" hidden></div>
+    <div id="demo-banner" class="demo-banner" role="note" hidden>
+      <span><strong>Demo:</strong> <span id="demo-banner-text">Data is stored only in this browser, not the desktop product.</span></span>
+      <span class="demo-actions"><button id="demo-sample" type="button">Load sample data</button><button id="demo-reset" type="button">Reset demo data</button></span>
+    </div>
     <header><div><p class="eyebrow">DEALER WORKSPACE</p><h2 id="page-title">Inventory</h2></div><div class="header-actions"><button id="backup-btn">Back up</button><button id="export-btn">Private export</button></div></header>
     <section id="summary" class="summary" aria-label="Inventory totals"></section>
     <section id="inventory-view">
@@ -45,7 +49,7 @@
     <section id="settings-view" class="panel settings-panel" hidden>
       <h3>Default sale platform</h3><p class="muted">Defaults apply to new coins only. Existing coins and completed sales retain their own fee snapshots.</p>
       <form id="settings-form"><div id="settings-fields" class="fields"></div><button class="primary" type="submit">Save settings</button></form>
-      <h3>Local data &amp; backups</h3><p>Keep a backup on another drive after each working session. Backups include the SQLite database and copied photos / invoices, with verification before success is reported.</p><p id="data-path" class="path"></p><p class="muted">Private exports include purchase prices and customer information. They are not public catalog exports and do not include attachment bytes. No information is sent to AI services.</p>
+      <h3>Local data &amp; backups</h3><p id="backup-help">Keep a backup on another drive after each working session. Backups include the SQLite database and copied photos / invoices, with verification before success is reported.</p><p id="data-path" class="path"></p><p class="muted">Private exports include purchase prices and customer information. They are not public catalog exports and do not include attachment bytes. No information is sent to AI services.</p>
     </section>
   </main>
   <dialog id="review-dialog"><h2>Confirm coin record</h2><p id="review-description"></p><pre id="review-flip"></pre><div id="review-pricing"></div><p class="muted">Confirm attribution yourself. Saving does not certify identification. A new stock number is permanent and never reused.</p><div class="form-actions"><button id="review-cancel">Keep editing</button><button id="review-confirm" class="primary">Confirm &amp; save</button></div></dialog>

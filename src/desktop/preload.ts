@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { DeskAPI } from "./types";
+import type { DeskAPI } from "../shared/types";
 
 const api: DeskAPI = {
   snapshot: () => ipcRenderer.invoke("desk:snapshot"),

@@ -60,6 +60,7 @@ export interface Coin extends CoinInput {
   sale: Sale | null;
 }
 export type AttachmentKind = "obverse" | "reverse" | "invoice" | "other";
+export const ATTACHMENT_KINDS: readonly AttachmentKind[] = ["obverse", "reverse", "invoice", "other"];
 export interface Attachment {
   id: number;
   coinId: number;
@@ -68,11 +69,29 @@ export interface Attachment {
   storedName: string;
   mime: string;
 }
+export type Platform = "desktop" | "webdemo";
 export interface Snapshot {
   settings: Settings;
   coins: Coin[];
   attachments: Attachment[];
   dataPath: string;
+  platform: Platform;
+}
+export interface CoinRecord {
+  id: number;
+  stockNumber: string;
+  data: CoinInput;
+  sale: Sale | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface DeskDocument {
+  schemaVersion: 1;
+  settings: Settings;
+  coins: CoinRecord[];
+  attachments: Attachment[];
+  nextCoinId: number;
+  nextAttachmentId: number;
 }
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export interface DeskAPI {

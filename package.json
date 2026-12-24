@@ -5,20 +5,23 @@
   "description": "Local-first coin dealer inventory and sales desk",
   "author": "Coin Dealer Desk",
   "license": "MIT",
-  "main": "dist/main.js",
+  "main": "dist/desktop/main.js",
   "scripts": {
-    "build": "tsc && node scripts/copy-ui.cjs",
+    "build": "node scripts/clean.cjs && tsc && node scripts/copy-ui.cjs",
     "start": "npm run build && electron .",
-    "test": "npm run build && node --test dist/domain.test.js dist/store.test.js",
+    "test": "npm run build && node --test dist/shared/domain.test.js dist/shared/desk-core.test.js dist/shared/boundaries.test.js dist/desktop/store.test.js dist/webdemo/browser-desk.test.js dist/webdemo/idb-storage.test.js",
     "test:desktop": "npm run build && node scripts/smoke.cjs",
+    "build:webdemo": "node scripts/build-webdemo.cjs",
+    "test:webdemo": "npm run build:webdemo && node scripts/smoke-webdemo.cjs",
     "package": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "esbuild": "^0.28.2",
     "electron": "^45.8.2",
     "electron-builder": "^26.0.0",
+    "esbuild": "^0.28.2",
+    "fake-indexeddb": "^6.2.9",
     "playwright": "^1.57.0",
     "typescript": "^5.9.0"
   },
@@ -32,8 +35,12 @@
     "productName": "Coin Dealer Desk",
     "files": [
       "dist/**/*",
-      "!dist/*.test.js",
-      "!dist/test-fixtures.js",
+      "!dist/**/*.test.js",
+      "!dist/shared/desk-contract.js",
+      "!dist/shared/test-fixtures.js",
+      "!dist/shared/ui/**",
+      "!dist/desktop/ui-entry.js",
+      "!dist/webdemo/**",
       "package.json"
     ],
     "directories": {

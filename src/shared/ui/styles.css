@@ -74,3 +74,20 @@ dialog::backdrop { background: #14281c88; }
 [hidden] { display: none !important; }
 @media (max-width: 1150px) { aside { width: 200px; padding: 28px 18px; } main { margin-left: 200px; width: calc(100% - 200px); padding: 25px; } .editor-layout { grid-template-columns: 1fr; } .detail-side { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .stat { padding: 14px; } .stat strong { font-size: 21px; } }
 @media print { body { display: block; background: white; } aside, header, #notification, #summary, #inventory-view, #settings-view, #coin-form, .detail-side .panel:not(:first-child), .detail-side .panel:first-child > :not(pre) { display: none !important; } main { margin: 0; padding: 0; width: auto; } #editor-view { display: block !important; } .editor-layout, .detail-side { display: block; } .panel { border: 0; padding: 0; } pre { background: white; border: 1px solid #aaa; width: 90mm; font-size: 10pt; } }
+
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #c9a227;
+  border-radius: 8px;
+  background: #fdf6e3;
+  color: #3a2f1a;
+  font-size: 0.9rem;
+}
+.demo-banner[hidden] { display: none; }
+.demo-actions { display: flex; gap: 0.5rem; }

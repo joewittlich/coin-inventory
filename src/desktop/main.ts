@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Store } from "./store";
-import { AttachmentKind, Result } from "./types";
+import { AttachmentKind, Result } from "../shared/types";
 
 let store: Store;
 let window: BrowserWindow;
