@@ -133,12 +133,15 @@ separate commits — recommend separate PRs for Phase 1 (touches desktop) and Ph
 
 ### Phase 3 — Web entry + UI adaptation
 - `src/web/entry.ts`: `window.desk = createWebDesk(...)`, populate the demo banner,
-  wire "Load sample data", import `renderer.ts` last.
-- `src/index.html`: add hidden demo banner/`Load sample data` element (hidden unless web).
+  wire "Load sample data" (seeds two sample coins via `src/web/sample-data.ts`) and
+  "Reset demo data" (clears IndexedDB desk + blobs and reloads to an empty desk),
+  import `renderer.ts` last.
+- `src/index.html`: add hidden demo banner with `Load sample data` and `Reset demo data`
+  controls (hidden unless web).
 - `src/renderer.ts`: platform-aware labels only — data path → "Browser storage (IndexedDB)",
   "Back up" → "Download data copy" in web, notification text matched; anything else stays shared.
-- **Acceptance:** manual run of the web build in a browser completes the full workflow and
-  survives reload; desktop smoke still green.
+- **Acceptance:** manual run of the web build in a browser completes the full workflow,
+  survives reload, loads sample data, and resets to an empty desk; desktop smoke still green.
 
 ### Phase 4 — Web build + tests in CI
 - `scripts/build-web.cjs`: esbuild `src/web/entry.ts` → `dist-web/renderer.js` (bundles
@@ -152,6 +155,7 @@ separate commits — recommend separate PRs for Phase 1 (touches desktop) and Ph
 - **Acceptance:** CI green on `features`; `npm run build:web` + `npm run test:web` pass locally.
 
 ### Phase 5 — GitHub Pages deployment
+- **Prerequisite:** Q6 (§8) decided — enabling Pages is a one-time repo-owner setting.
 - `.github/workflows/pages.yml`: on push to `main` (paths: `src/**`, `scripts/**`, `package*.json`,
   `index.html`-related) + `workflow_dispatch` → `npm ci`, `npm run build:web`, upload-pages-artifact
   (`dist-web`), deploy-pages; permissions `pages: write`, `id-token: write`; environment `github-pages`;
@@ -163,7 +167,7 @@ separate commits — recommend separate PRs for Phase 1 (touches desktop) and Ph
 ### Phase 6 — Docs, polish, review
 - README: "Live demo" section with the URL and a short "Demo limitations" list
   (data in this browser only, clearing site data wipes it, no verified backup, single tab).
-- Optional cheap polish: favicon/title, demo reset button, aria polish — only if trivial.
+- Optional cheap polish: favicon/title, aria polish — only if trivial.
 - PR review against §1 checklist; merge to `main`; confirm Pages deploy; tag not required
   (desktop version unchanged).
 
@@ -212,16 +216,24 @@ test or without its acceptance criteria; a failing browser smoke fails CI.
 
 ---
 
-## 8. Open questions (answer before Phase 1)
+## 8. Decisions log
 
-1. Demo label/branding: keep the "Coin Dealer Desk" name with a "Demo" ribbon, or title it
-   "Coin Dealer Desk — Web Demo"? (Recommend: keep name, visible demo banner.)
-2. OK to add `fake-indexeddb` as the only new devDependency? (Recommend: yes.)
-3. Sample data: use two near-realistic coins (one Roman, one Greek) via "Load sample data" —
-   acceptable to borrow shapes from `src/test-fixtures.ts`? (Recommend: yes.)
-4. Any objection to the `Snapshot.platform` field addition (additive, desktop value `"desktop"`)?
-5. Should the demo "Reset demo data" button be in scope for Phase 3 or deferred? (Recommend: quick add in Phase 3 if trivial.)
-6. Repo Pages setting: confirm you'll flip **Settings → Pages → Source: GitHub Actions** when Phase 5 lands (or tell me to prepare exact steps).
+Resolved before Phase 1:
+
+| # | Question | Decision |
+|---|---|---|
+| Q1 | Demo label/branding | Keep the "Coin Dealer Desk" name; show a visible demo banner (data stays in this browser, not the product). |
+| Q2 | New devDependency | `fake-indexeddb` approved as the only new devDependency. |
+| Q3 | Sample data | Approved: "Load sample data" button seeding two near-realistic coins (one Roman, one Greek), fixture-shaped. |
+| Q4 | `Snapshot.platform` field | Approved: additive field, `"desktop"` / `"web"`. |
+| Q5 | "Reset demo data" button scope | In scope for Phase 3 (clears IndexedDB desk + blobs and reloads), not deferred. |
+| Q6 | GitHub Pages configuration | **Open** — to be discussed in the next decisions round, before Phase 5. |
+
+Still open:
+
+- Q6 — GitHub Pages setup: Pages source setting (GitHub Actions vs branch), repo visibility
+  implications, deploy trigger/path filter, environment/deploy approval protection, custom
+  domain. See discussion notes when decided.
 
 ---
 
