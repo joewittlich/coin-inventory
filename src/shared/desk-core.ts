@@ -1,10 +1,10 @@
-import { feeFor } from "./domain";
+import { costOf, feeFor } from "./domain";
 import { ATTACHMENT_KINDS, AttachmentKind, Coin, CoinInput, Sale, SaleInput, Settings } from "./types";
 
 // Single source of the desk's business rules. The desktop SQLite store and the
 // webdemo IndexedDB desk both delegate here so product and demo cannot drift.
 
-export const DESK_SCHEMA_VERSION = 4 as const;
+export const DESK_SCHEMA_VERSION = 8 as const;
 export const DEFAULT_SETTINGS: Settings = { currency: "USD", platform: "Direct sale", feeBps: 0, fixedFee: 0 };
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
@@ -21,6 +21,11 @@ export function assertNewCoinAllowed(input: Pick<CoinInput, "status">): void {
   if (input.status === "Sold") throw new Error("Create inventory first, then record a sale.");
 }
 
+export function assertReceiptStatus(input: Pick<CoinInput, "status" | "receivedDate">): void {
+  if ((input.status === "Purchased" || input.status === "Shipped") && input.receivedDate)
+    throw new Error("Clear the receipt date or mark the coin received.");
+}
+
 export function assertCoinEditable(existing: Pick<Coin, "status">): void {
   if (existing.status === "Sold") throw new Error("Sold records are locked to preserve the recorded sale.");
 }
@@ -29,18 +34,28 @@ export function assertEditStatusAllowed(input: Pick<CoinInput, "status">): void 
   if (input.status === "Sold") throw new Error("Use Record sale to sell a coin.");
 }
 
-export function assertSellable(coin: Pick<Coin, "sale" | "status">): void {
-  if (coin.sale || coin.status === "Sold") throw new Error("This coin has already been sold.");
-  if (coin.status === "Purchased") throw new Error("Record receipt of the coin before selling it.");
+export function assertReturnedCoinEdit(existing: Pick<Coin, "receivedDate" | "saleHistory">, input: Pick<CoinInput, "receivedDate" | "status">): void {
+  if (!existing.saleHistory.some(event => event.kind === "return")) return;
+  if (input.receivedDate !== existing.receivedDate || input.status === "Purchased" || input.status === "Shipped")
+    throw new Error("The original receipt and received status must be retained after a customer return.");
 }
 
-export function assertSaleDateAfterReceipt(coin: Pick<Coin, "receivedDate">, sale: Pick<SaleInput, "soldDate">): void {
+export function assertSellable(coin: Pick<Coin, "sale" | "status" | "purchasePrice" | "buyerPremium" | "shipping" | "tax">): void {
+  if (coin.sale || coin.status === "Sold") throw new Error("This coin has already been sold.");
+  if (coin.status === "Purchased" || coin.status === "Shipped") throw new Error("Record receipt of the coin before selling it.");
+  if (costOf(coin) === null) throw new Error("Enter all purchase costs before recording a sale. Enter 0 for costs that do not apply.");
+}
+
+export function assertSaleDateAfterReceipt(coin: Pick<Coin, "receivedDate" | "saleHistory">, sale: Pick<SaleInput, "soldDate">): void {
   if (sale.soldDate < coin.receivedDate) throw new Error("Sale date cannot precede receipt date.");
+  const lastReturn = coin.saleHistory.filter(event => event.kind === "return").at(-1);
+  if (lastReturn?.kind === "return" && sale.soldDate < lastReturn.details.returnedDate)
+    throw new Error("Sale date cannot precede the return date.");
 }
 
 export function buildSale(input: SaleInput): Sale {
-  const fee = feeFor(input.grossPrice, input.feeBps, input.fixedFee, input.processingBps, input.buyerShipping, input.buyerTax);
-  return { ...input, fee, net: input.grossPrice - fee - input.otherCosts };
+  const fee = input.actualFee ?? feeFor(input.grossPrice, input.feeBps, input.fixedFee, input.processingBps, input.buyerShipping, input.buyerTax);
+  return { ...input, fee, net: input.grossPrice + (input.shippingIncome ?? 0) - fee - input.otherCosts };
 }
 
 export function assertSettingsChange(current: Settings, next: Settings, hasStock: boolean): void {

@@ -1,4 +1,4 @@
-import { costOf, feeFor, listingPrice, validateCoin, validateSale, validateSettings } from "../domain";
+import { costOf, feeFor, priceForProfit, targetProfit, validateCoin, validateSale, validateSettings } from "../domain";
 import { BUILTIN_FIELDS, profileFlip, ticketFields, validateCustomValues, validateProfile } from "../profile";
 import { GraphicValidationCache } from "../ticket-layout";
 import { WHATNOT_COINS } from "../platform-presets";
@@ -11,6 +11,8 @@ let state: Snapshot;
 let selected: Coin | null = null;
 let pendingCoin: CoinInput | null = null;
 let pendingSale: SaleInput | null = null;
+let correctionReason = "";
+let saleMode: "new" | "correction" = "new";
 let busy = false;
 let dirty = false;
 let photoGeneration = 0;
@@ -62,7 +64,8 @@ function formValues(formId: string, monetary: string[]): Record<string, unknown>
   value.processingBps = amount(data.get("processingBps"), "Processing percentage");
   return value;
 }
-const coinMoney = ["purchasePrice", "buyerPremium", "shipping", "tax", "desiredNet", "fixedFee", "buyerShipping", "buyerTax"];
+const purchaseMoney = ["purchasePrice", "buyerPremium", "shipping", "tax"];
+const coinMoney = ["estimatedSaleCosts", "estimatedShippingIncome", "fixedFee", "buyerShipping", "buyerTax"];
 function coinValue(): CoinInput {
   const form = new FormData(el<HTMLFormElement>("coin-form"));
   const customValues = { ...(selected?.customValues ?? {}) };
@@ -73,28 +76,46 @@ function coinValue(): CoinInput {
       customValues[field.id] = value;
     }
   }
-  return validateCoin({ ...(selected ?? blankCoin()), ...formValues("coin-form", coinMoney),
-    customValues: validateCustomValues(customValues, state.profile, selected?.customValues) });
+  const values: Record<string, unknown> = { ...(selected ?? blankCoin()), ...formValues("coin-form", coinMoney),
+    desiredProfitBps: amount(form.get("desiredProfitBps"), "Desired return"),
+    customValues: validateCustomValues(customValues, state.profile, selected?.customValues) };
+  for (const name of purchaseMoney) {
+    const raw = form.get(name);
+    if (raw === "") delete values[name];
+    else values[name] = amount(raw, name);
+  }
+  if (form.has("askingPrice")) {
+    const raw = form.get("askingPrice");
+    if (raw === "") delete values.askingPrice;
+    else values.askingPrice = amount(raw, "Asking price");
+  }
+  return validateCoin(values);
 }
-function saleValue(): SaleInput { return validateSale(formValues("sale-form", ["grossPrice", "fixedFee", "otherCosts", "buyerShipping", "buyerTax"])); }
+function saleValue(): SaleInput {
+  const form = new FormData(el<HTMLFormElement>("sale-form"));
+  const values = { customerName: "", customerContact: "", notes: "",
+    ...(saleMode === "correction" ? selected?.sale : {}),
+    ...formValues("sale-form", ["grossPrice", "fixedFee", "otherCosts", "shippingIncome", "buyerShipping", "buyerTax"]) };
+  const actualFee = form.get("actualFee");
+  if (actualFee === "") delete values.actualFee;
+  else values.actualFee = amount(actualFee, "Actual fee");
+  return validateSale(values);
+}
 
 interface Field {
   name: string; label: string; type?: "date" | "money" | "percent" | "textarea"; options?: readonly string[]; required?: boolean; wide?: boolean;
 }
 const pricingFields: Field[] = BUILTIN_FIELDS.filter(field => field.group === "pricing");
-const processingField: Field = { name: "processingBps", label: "Payment processing fee (%)", type: "percent" };
-const buyerTotalFields: Field[] = [
-  { name: "buyerShipping", label: "Buyer-paid shipping (fee basis)", type: "money" },
-  { name: "buyerTax", label: "Buyer-paid tax (fee basis)", type: "money" }
-];
-const saleFields: Field[] = [
-  { name: "soldDate", label: "Sale date *", type: "date", required: true }, { name: "grossPrice", label: "Actual gross price sold", type: "money" },
-  { name: "platform", label: "Actual sale platform *", required: true }, { name: "feeBps", label: "Actual platform fee (%)", type: "percent" },
-  processingField, { name: "fixedFee", label: "Fixed platform fee", type: "money" }, ...buyerTotalFields,
-  { name: "otherCosts", label: "Other sale costs (shipping, etc.)", type: "money" },
-  { name: "customerName", label: "Customer name (optional)" }, { name: "customerContact", label: "Contact / address (optional)", type: "textarea" },
-  { name: "notes", label: "Private sale notes", type: "textarea", wide: true }
-];
+
+function dialogFields(group: "sale" | "return"): Field[] {
+  return state.profile.builtins.filter(field => field.visible).flatMap(field => {
+    const definition = BUILTIN_FIELDS.find(item => item.name === field.id);
+    if (!definition) throw new Error("Unknown profile field.");
+    if (definition.group !== group) return [];
+    if (definition.name === "sale.correctionReason" && saleMode !== "correction") return [];
+    return [{ ...definition, name: definition.name.slice(group.length + 1), label: field.label }];
+  });
+}
 
 function calculatedFee(gross: number, values: { feeBps: number; fixedFee: number; processingBps?: number; buyerShipping?: number; buyerTax?: number }): number {
   return feeFor(gross, values.feeBps, values.fixedFee, values.processingBps, values.buyerShipping, values.buyerTax);
@@ -105,7 +126,7 @@ function feeDetails(values: { feeBps: number; fixedFee: number; processingBps?: 
 }
 
 function suggestedPrice(coin: CoinInput): number {
-  return listingPrice(coin.desiredNet, coin.feeBps, coin.fixedFee, coin.processingBps, coin.buyerShipping, coin.buyerTax);
+  return priceForProfit(coin);
 }
 
 function applyPlatformPreset(selectId: string, formId: string): void {
@@ -151,7 +172,9 @@ function fields(container: string, definitions: Field[], values: object): void {
     input.name = field.name;
     input.required = field.required ?? false;
     const value = data[field.name];
-    input.value = (field.type === "money" || field.type === "percent") ? (Number(value ?? 0) / 100).toFixed(2) : String(value ?? "");
+    input.value = (field.type === "money" || field.type === "percent")
+      ? [...purchaseMoney, "askingPrice", "grossPrice", "actualFee", "shippingIncome", "otherCosts", "refund", "feesRecovered", "returnCosts"].includes(field.name) && value === undefined ? "" : (Number(value ?? (field.name === "desiredProfitBps" ? 1000 : 0)) / 100).toFixed(2)
+      : String(value ?? "");
     label.append(input); target.append(label);
   }
 }
@@ -235,8 +258,10 @@ function moveButton(title: string, action: () => void): HTMLButtonElement {
 
 function renderProfile(): void {
   const builtins = el("profile-builtins"); builtins.replaceChildren();
-  for (const group of ["coin", "purchase", "pricing"] as const) {
-    const heading = document.createElement("h4"); heading.textContent = group === "coin" ? "Coin record" : group === "purchase" ? "Purchase & receipt" : "Sale target";
+  for (const group of ["coin", "purchase", "pricing", "sale", "return"] as const) {
+    const heading = document.createElement("h4"); heading.textContent = {
+      coin: "Coin record", purchase: "Purchase & receipt", pricing: "Sale target", sale: "Completed sale", return: "Customer return"
+    }[group];
     builtins.append(heading);
     const items = profileDraft.builtins.filter(item => BUILTIN_FIELDS.find(def => def.name === item.id)?.group === group);
     items.forEach((field, index) => {
@@ -318,9 +343,14 @@ function renderFlipPreview(textId: string, visualId: string, coin: CoinInput & {
   }
 }
 function pricingText(coin: CoinInput): string {
-  const gross = suggestedPrice(coin);
+  const cost = costOf(coin);
+  if (cost === null) return "Pricing unavailable until all purchase costs are entered. Enter 0 for costs that do not apply.";
+  let gross: number;
+  try { gross = suggestedPrice(coin); }
+  catch (error) { return `Pricing unavailable: ${error instanceof Error ? error.message : String(error)}`; }
   const fee = calculatedFee(gross, coin);
-  return `Suggested listing: ${currency(gross)}\nEstimated fee: ${currency(fee)} | Net: ${currency(gross - fee)}\nAll-in purchase cost: ${currency(costOf(coin))}\nTarget profit: ${currency(gross - fee - costOf(coin))}`;
+  const net = gross + (coin.estimatedShippingIncome ?? 0) - fee - (coin.estimatedSaleCosts ?? 0);
+  return `Suggested listing: ${currency(gross)}\nEstimated fee: ${currency(fee)} | Net: ${currency(net)}\nAll-in purchase cost: ${currency(cost)}\nDesired profit: ${currency(targetProfit(cost, coin.desiredProfitBps ?? 1000))}\nEstimated profit: ${currency(net - cost)}`;
 }
 function preview(): void {
   try {
@@ -337,8 +367,10 @@ function preview(): void {
 function salePreview(): void {
   try {
     const sale = saleValue();
-    const fee = calculatedFee(sale.grossPrice, sale);
-    el("sale-preview").textContent = `Fee: ${currency(fee)} | Net: ${currency(sale.grossPrice - fee - sale.otherCosts)}\nRealized profit: ${currency(sale.grossPrice - fee - sale.otherCosts - (selected ? costOf(selected) : 0))}`;
+    const fee = sale.actualFee ?? calculatedFee(sale.grossPrice, sale);
+    const net = sale.grossPrice + (sale.shippingIncome ?? 0) - fee - sale.otherCosts;
+    const cost = selected ? costOf(selected) : null;
+    el("sale-preview").textContent = `Fee: ${currency(fee)} | Net: ${currency(net)}\nRealized profit: ${cost === null || !selected ? "Unavailable: purchase costs incomplete" : currency(net - cost + returnedProfit(selected))}`;
   } catch (error) { el("sale-preview").textContent = error instanceof Error ? error.message : String(error); }
 }
 
@@ -364,13 +396,16 @@ async function refresh(): Promise<void> {
   el("data-path").textContent = state.platform === "webdemo" ? `Data: ${state.dataPath}` : `Data folder: ${state.dataPath}`;
 }
 function renderInventory(): void {
-  const unsold = state.coins.filter(c => c.status !== "Sold");
+  const unsold = state.coins.filter(c => c.status === "Received" || c.status === "Listed");
+  const awaiting = state.coins.filter(c => c.status === "Purchased" || c.status === "Shipped");
   const sold = state.coins.filter(c => c.sale);
+  const stockCosts = unsold.map(costOf);
+  const soldCosts = sold.map(costOf);
   const stats = [
     ["Coins in stock", String(unsold.length)],
-    ["Awaiting receipt", String(unsold.filter(c => c.status === "Purchased").length)],
-    ["Stock at cost", currency(unsold.reduce((sum, c) => sum + costOf(c), 0))],
-    ["Realized profit", currency(sold.reduce((sum, c) => sum + (c.sale?.net ?? 0) - costOf(c), 0))]
+    ["Awaiting receipt", String(awaiting.length)],
+    ["Stock at cost", stockCosts.some(cost => cost === null) ? "Incomplete" : currency(stockCosts.reduce<number>((sum, cost) => sum + (cost ?? 0), 0))],
+    ["Realized profit", soldCosts.some(cost => cost === null) ? "Incomplete" : currency(state.coins.reduce((sum, c) => sum + returnedProfit(c) + (c.sale ? c.sale.net - (costOf(c) ?? 0) : 0), 0))]
   ];
   el("summary").replaceChildren(...stats.map(([title, value]) => {
     const node = document.createElement("div"); node.className = "stat";
@@ -380,7 +415,9 @@ function renderInventory(): void {
   const query = el<HTMLInputElement>("search").value.toLowerCase().trim();
   const status = el<HTMLSelectElement>("status-filter").value;
   const coins = state.coins.filter(c => (!status || c.status === status) &&
-    [c.stockNumber, c.name, c.title, c.series, c.catalogRef, c.source, c.auctionLot].join(" ").toLowerCase().includes(query));
+    [c.stockNumber, c.name, c.title, c.series, c.catalogRef, c.source, c.auctionLot, c.grade, c.provenance, c.location,
+      ...Object.values(c.customValues ?? {}), c.sale?.customerName, c.sale?.customerContact,
+      ...c.saleHistory.flatMap(event => event.kind === "return" ? [event.sale.customerName, event.sale.customerContact] : [event.previous.customerName, event.previous.customerContact])].join(" ").toLowerCase().includes(query));
   const rows = el("inventory-rows"); rows.replaceChildren();
   el("empty").hidden = coins.length > 0;
   el("empty").textContent = state.coins.length ? "No coins match your search or status filter." : "Your next coin starts here. Add an auction purchase, then record its receipt and sale.";
@@ -394,21 +431,39 @@ function renderInventory(): void {
     nameCell.append(button, desc); tr.append(nameCell);
     const statusCell = document.createElement("td"); const badge = document.createElement("span");
     badge.textContent = coin.status; badge.className = `badge${coin.status === "Sold" ? " sold" : ""}`; statusCell.append(badge); tr.append(statusCell);
-    const gross = suggestedPrice(coin);
-    for (const value of [currency(costOf(coin)), coin.sale ? currency(coin.sale.grossPrice) + " sold" : currency(gross),
-      currency((coin.sale ? coin.sale.net : gross - calculatedFee(gross, coin)) - costOf(coin))]) {
+    const cost = costOf(coin);
+    let gross: number | null = null;
+    let pricingError = "Unavailable";
+    if (cost !== null && !coin.sale) {
+      try { gross = suggestedPrice(coin); }
+      catch (error) { pricingError = error instanceof Error ? error.message : String(error); }
+    }
+    const net = coin.sale ? coin.sale.net : gross === null ? null : gross + (coin.estimatedShippingIncome ?? 0) - calculatedFee(gross, coin) - (coin.estimatedSaleCosts ?? 0);
+    const profit = cost === null || net === null ? null : net - cost + returnedProfit(coin);
+    for (const value of [cost === null ? "Incomplete" : currency(cost), coin.sale ? currency(coin.sale.grossPrice) + " sold" : gross === null ? pricingError : currency(gross),
+      profit === null ? "Unavailable" : currency(profit)]) {
       const td = document.createElement("td"); td.textContent = value; tr.append(td);
     }
     rows.append(tr);
   }
 }
 
+function returnedProfit(coin: Coin): number {
+  return coin.saleHistory.reduce((sum, event) => event.kind === "return"
+    ? sum + event.sale.net - event.details.refund + event.details.feesRecovered - event.details.returnCosts : sum, 0);
+}
+
+function saleHistoryText(sale: SaleInput & { fee: number; net: number }): string {
+  return `${sale.soldDate} / ${sale.platform}\nSold: ${currency(sale.grossPrice)} | Fee: ${currency(sale.fee)}\n${feeDetails(sale)}\nShipping income: ${currency(sale.shippingIncome ?? 0)} | Other costs: ${currency(sale.otherCosts)} | Net: ${currency(sale.net)}\nCustomer: ${sale.customerName || "Not recorded"}\n${sale.customerContact}\n${sale.notes}`;
+}
+
 function blankCoin(): CoinInput {
   return {
     name: "", title: "", series: "misc", confidence: "?", dateStruck: "", mint: "", mintmark: "", obverse: "", reverse: "",
     diameter: "", weight: "", dieAxis: "", denomination: "", catalogRef: "", notes: "", source: "", auctionLot: "",
-    acquiredDate: today(), receivedDate: "", status: "Purchased", purchasePrice: 0, buyerPremium: 0, shipping: 0, tax: 0,
-    desiredNet: 0, platform: state.settings.platform, feeBps: state.settings.feeBps, fixedFee: state.settings.fixedFee,
+    acquiredDate: today(), receivedDate: "", status: "Purchased",
+    desiredNet: 0, desiredProfitBps: 1000, estimatedSaleCosts: 0, estimatedShippingIncome: 0,
+    platform: state.settings.platform, feeBps: state.settings.feeBps, fixedFee: state.settings.fixedFee,
     processingBps: state.settings.processingBps ?? 0, buyerShipping: 0, buyerTax: 0
   };
 }
@@ -424,12 +479,14 @@ async function edit(coin: Coin | null): Promise<void> {
   fields("coin-fields", configured.filter(f => f.group === "coin"), value);
   appendCustomFields(value);
   fields("purchase-fields", configured.filter(f => f.group === "purchase").map(f => f.name === "status" && coin?.status === "Sold" ? { ...f, options: ["Sold"] } : f), value);
-  fields("pricing-fields", [...configured.filter(f => f.group === "pricing"), processingField, ...buyerTotalFields], value);
+  fields("pricing-fields", configured.filter(f => f.group === "pricing"), value);
   el<HTMLSelectElement>("coin-platform-preset").value = "";
   const locked = coin?.status === "Sold";
   for (const input of el("coin-form").querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")) input.disabled = locked;
   el("save-coin").hidden = locked;
-  el("sell-btn").hidden = !coin || locked || coin.status === "Purchased";
+  el("ship-btn").hidden = !coin || coin.status !== "Purchased";
+  el("receive-btn").hidden = !coin || (coin.status !== "Purchased" && coin.status !== "Shipped");
+  el("sell-btn").hidden = !coin || locked || coin.status === "Purchased" || coin.status === "Shipped";
   el("stock-label").textContent = coin?.stockNumber ?? "Number assigned on confirmed save";
   if (locked && coin) {
     renderFlipPreview("flip-preview", "flip-visual-preview", coin);
@@ -437,13 +494,29 @@ async function edit(coin: Coin | null): Promise<void> {
   } else preview();
   show("editor");
   const saleDetail = el("sale-detail");
-  saleDetail.hidden = !coin?.sale;
-  if (coin?.sale) {
+  saleDetail.hidden = !coin?.sale && !coin?.saleHistory.length;
+  if (coin && !saleDetail.hidden) {
     saleDetail.replaceChildren();
-    const heading = document.createElement("h3"); heading.textContent = "Completed sale";
-    const details = document.createElement("p"); details.className = "path";
-    details.textContent = `${coin.sale.soldDate} / ${coin.sale.platform}\nSold: ${currency(coin.sale.grossPrice)} | Fee: ${currency(coin.sale.fee)}\n${feeDetails(coin.sale)}\nOther costs: ${currency(coin.sale.otherCosts)} | Net: ${currency(coin.sale.net)}\nRealized profit: ${currency(coin.sale.net - costOf(coin))}\nCustomer: ${coin.sale.customerName || "Not recorded"}\n${coin.sale.customerContact}\n${coin.sale.notes}`;
-    saleDetail.append(heading, details);
+    if (coin.sale) {
+      const heading = document.createElement("h3"); heading.textContent = "Completed sale";
+      const details = document.createElement("p"); details.className = "path";
+      const cost = costOf(coin);
+      details.textContent = `${saleHistoryText(coin.sale)}\nRealized profit (including returns): ${cost === null ? "Unavailable: purchase costs incomplete" : currency(coin.sale.net - cost + returnedProfit(coin))}`;
+      const correct = document.createElement("button"); correct.type = "button"; correct.id = "correct-sale"; correct.textContent = "Correct sale";
+      const returned = document.createElement("button"); returned.type = "button"; returned.id = "return-sale"; returned.textContent = "Record customer return";
+      saleDetail.append(heading, details, correct, returned);
+    }
+    if (coin.saleHistory.length) {
+      const heading = document.createElement("h3"); heading.textContent = "Sale history";
+      saleDetail.append(heading);
+      for (const event of coin.saleHistory) {
+        const detail = document.createElement("p"); detail.className = "path";
+        detail.textContent = event.kind === "correction"
+          ? `Correction recorded ${event.recordedAt}\nReason: ${event.reason}\nPrevious sale:\n${saleHistoryText(event.previous)}`
+          : `Returned ${event.details.returnedDate} (recorded ${event.recordedAt})\nRefund: ${currency(event.details.refund)} | Fees recovered: ${currency(event.details.feesRecovered)} | Return costs: ${currency(event.details.returnCosts)}\nReason: ${event.details.reason}\nReturned sale:\n${saleHistoryText(event.sale)}`;
+        saleDetail.append(detail);
+      }
+    }
   }
   await renderAttachments();
 }
@@ -470,7 +543,8 @@ async function renderAttachments(): Promise<void> {
 }
 
 function canLeave(): boolean {
-  return !dirty || window.confirm(currentView === "profile" ? "Discard unsaved profile changes?" : "Discard unsaved coin changes?");
+  const subject = currentView === "profile" ? "profile" : currentView === "settings" ? "settings" : "coin";
+  return !dirty || window.confirm(`Discard unsaved ${subject} changes?`);
 }
 
 function setupTheme(): void {
@@ -502,6 +576,28 @@ click("inventory-nav", () => { if (canLeave()) { dirty = false; show("inventory"
 click("new-nav", () => { if (canLeave()) return edit(null); });
 click("add-btn", () => edit(null));
 click("cancel-edit", () => { if (canLeave()) { dirty = false; show("inventory"); } });
+click("ship-btn", () => {
+  const form = el<HTMLFormElement>("coin-form");
+  const status = form.querySelector<HTMLSelectElement>('[name="status"]');
+  if (!status) throw new Error("Missing inventory status.");
+  status.value = "Shipped";
+  const date = form.querySelector<HTMLInputElement>('[name="shippedDate"]');
+  if (date && !date.value) date.value = today();
+  dirty = true;
+  preview();
+  notify("Shipping details are a draft. Review and save the coin.");
+});
+click("receive-btn", () => {
+  const form = el<HTMLFormElement>("coin-form");
+  const status = form.querySelector<HTMLSelectElement>('[name="status"]');
+  const receipt = form.querySelector<HTMLInputElement>('[name="receivedDate"]');
+  if (!status || !receipt) throw new Error("Missing receipt fields.");
+  status.value = "Received";
+  if (!receipt.value) receipt.value = today();
+  dirty = true;
+  preview();
+  notify("Receipt is a draft. Review and save the coin.");
+});
 click("profile-nav", () => {
   if (!canLeave()) return;
   dirty = false;
@@ -514,7 +610,7 @@ click("profile-nav", () => {
 click("settings-nav", () => {
   if (!canLeave()) return;
   dirty = false;
-  fields("settings-fields", [{ name: "currency", label: "Currency code (two-decimal currencies, e.g. USD)", required: true }, ...pricingFields.filter(f => f.name !== "desiredNet"), processingField], state.settings);
+  fields("settings-fields", [{ name: "currency", label: "Currency code (two-decimal currencies, e.g. USD)", required: true }, ...pricingFields.filter(f => ["platform", "feeBps", "fixedFee", "processingBps"].includes(f.name))], state.settings);
   el<HTMLSelectElement>("settings-platform-preset").value = "";
   show("settings");
 });
@@ -588,6 +684,8 @@ el("search").addEventListener("input", renderInventory);
 el("status-filter").addEventListener("change", renderInventory);
 el("coin-form").addEventListener("input", () => { dirty = true; preview(); });
 el("coin-form").addEventListener("change", () => { dirty = true; preview(); });
+el("settings-form").addEventListener("input", () => { dirty = true; });
+el("settings-form").addEventListener("change", () => { dirty = true; });
 window.addEventListener("beforeunload", event => { if (dirty) event.preventDefault(); });
 el("coin-form").addEventListener("submit", event => {
   event.preventDefault();
@@ -611,6 +709,7 @@ el("settings-form").addEventListener("submit", event => {
   event.preventDefault();
   void run(async () => {
     unwrap(await window.desk.saveSettings(validateSettings(formValues("settings-form", ["fixedFee"]))));
+    dirty = false;
     await refresh(); notify("Default platform settings saved. Existing coin prices are unchanged.");
   });
 });
@@ -624,16 +723,61 @@ for (const button of el("attachment-actions").querySelectorAll<HTMLButtonElement
     }
   }); });
 }
-click("sell-btn", () => {
+function openSale(mode: "new" | "correction"): void {
   if (dirty) throw new Error("Save your coin changes before recording a sale.");
   if (!selected) throw new Error("Select a saved coin.");
-  fields("sale-fields", saleFields, {
-    soldDate: today(), grossPrice: suggestedPrice(selected),
-    platform: selected.platform, feeBps: selected.feeBps, fixedFee: selected.fixedFee, otherCosts: 0,
+  if (mode === "correction" && !selected.sale) throw new Error("No completed sale to correct.");
+  saleMode = mode;
+  correctionReason = "";
+  el("sale-title").textContent = mode === "new" ? "Record completed sale" : "Correct completed sale";
+  fields("sale-fields", dialogFields("sale"), mode === "correction" && selected.sale ? {
+    ...selected.sale, shippingIncome: selected.sale.shippingIncome ?? 0
+  } : {
+    soldDate: today(),
+    platform: selected.platform, feeBps: selected.feeBps, fixedFee: selected.fixedFee,
     processingBps: selected.processingBps ?? 0, buyerShipping: selected.buyerShipping ?? 0, buyerTax: selected.buyerTax ?? 0,
     customerName: "", customerContact: "", notes: ""
   });
   salePreview(); el<HTMLDialogElement>("sale-dialog").showModal();
+}
+click("sell-btn", () => openSale("new"));
+el("sale-detail").addEventListener("click", event => {
+  const target = event.target;
+  if (!(target instanceof HTMLButtonElement)) return;
+  if (target.id === "correct-sale") void run(() => openSale("correction"));
+  if (target.id === "return-sale") void run(openReturn);
+});
+function openReturn(): void {
+  if (!selected?.sale) throw new Error("No completed sale to return.");
+  fields("return-fields", dialogFields("return"), { returnedDate: today() });
+  el<HTMLDialogElement>("return-dialog").showModal();
+}
+click("return-cancel", () => el<HTMLDialogElement>("return-dialog").close());
+el("return-form").addEventListener("submit", event => {
+  event.preventDefault();
+  void run(async () => {
+    el("return-fields").querySelector('[role="alert"]')?.remove();
+    try {
+      if (!selected?.sale) throw new Error("No completed sale to return.");
+      const form = new FormData(el<HTMLFormElement>("return-form"));
+      const returnedDate = form.get("returnedDate");
+      const reason = form.get("reason");
+      if (typeof returnedDate !== "string" || typeof reason !== "string") throw new Error("Complete the return details.");
+      const input = { returnedDate, reason, refund: amount(form.get("refund"), "Refund"),
+        feesRecovered: amount(form.get("feesRecovered"), "Fees recovered"), returnCosts: amount(form.get("returnCosts"), "Return costs") };
+      if (!window.confirm(`Return ${selected.stockNumber} to stock? Refund: ${currency(input.refund)}. The sale and return will be retained.`)) return;
+      const coin = unwrap(await window.desk.returnSale(selected.id, input));
+      el<HTMLDialogElement>("return-dialog").close();
+      await refresh(); await edit(coin); notify(`${coin.stockNumber} returned to stock.`);
+    } catch (error) {
+      if (!el<HTMLDialogElement>("return-dialog").open) throw error;
+      const alert = document.createElement("p");
+      alert.className = "error";
+      alert.setAttribute("role", "alert");
+      alert.textContent = error instanceof Error ? error.message : String(error);
+      el("return-fields").append(alert);
+    }
+  });
 });
 click("sale-cancel", () => el<HTMLDialogElement>("sale-dialog").close());
 el("sale-form").addEventListener("input", salePreview);
@@ -642,15 +786,19 @@ el("sale-form").addEventListener("submit", event => {
   void run(() => {
     pendingSale = saleValue();
     if (!selected) throw new Error("Select a saved coin.");
-    const fee = calculatedFee(pendingSale.grossPrice, pendingSale);
-    el("sale-confirm-description").textContent = `${selected.stockNumber} / ${pendingSale.soldDate}\nGross: ${currency(pendingSale.grossPrice)} | Fee: ${currency(fee)}\n${feeDetails(pendingSale)}\nNet after other costs: ${currency(pendingSale.grossPrice - fee - pendingSale.otherCosts)}\nCustomer: ${pendingSale.customerName || "Not recorded"}\nThis marks the coin Sold and locks its record.`;
+    const reason = new FormData(el<HTMLFormElement>("sale-form")).get("correctionReason");
+    correctionReason = typeof reason === "string" ? reason.trim() : "";
+    if (saleMode === "correction" && !correctionReason) throw new Error("Enter a reason for the correction.");
+    const fee = pendingSale.actualFee ?? calculatedFee(pendingSale.grossPrice, pendingSale);
+    el("sale-confirm-description").textContent = `${selected.stockNumber} / ${pendingSale.soldDate}\nGross: ${currency(pendingSale.grossPrice)} | Fee: ${currency(fee)}\n${feeDetails(pendingSale)}\nShipping income: ${currency(pendingSale.shippingIncome ?? 0)} | Other costs: ${currency(pendingSale.otherCosts)}\nNet after other costs: ${currency(pendingSale.grossPrice + (pendingSale.shippingIncome ?? 0) - fee - pendingSale.otherCosts)}\nCustomer: ${pendingSale.customerName || "Not recorded"}\n${saleMode === "new" ? "This marks the coin Sold." : `Correction reason: ${correctionReason}. The previous sale remains in history.`}`;
     el<HTMLDialogElement>("sale-confirm-dialog").showModal();
   });
 });
 click("sale-confirm-cancel", () => el<HTMLDialogElement>("sale-confirm-dialog").close());
 click("sale-confirm-save", async () => {
   if (!selected || !pendingSale) throw new Error("No sale to confirm.");
-  const coin = unwrap(await window.desk.sellCoin(selected.id, pendingSale));
+  const coin = unwrap(await (saleMode === "new" ? window.desk.sellCoin(selected.id, pendingSale)
+    : window.desk.correctSale(selected.id, pendingSale, correctionReason)));
   pendingSale = null;
   el<HTMLDialogElement>("sale-confirm-dialog").close(); el<HTMLDialogElement>("sale-dialog").close();
   await refresh(); await edit(coin); notify(`${coin.stockNumber} marked Sold; sale saved and verified.`);

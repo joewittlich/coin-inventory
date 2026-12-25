@@ -19,6 +19,8 @@ function desktopHarness(): ContractHarness {
     snapshot: () => current.snapshot(),
     saveCoin: (id, input) => current.saveCoin(id, input),
     sellCoin: (id, input) => current.sellCoin(id, input),
+    correctSale: (id, input, reason) => current.correctSale(id, input, reason),
+    returnSale: (id, input) => current.returnSale(id, input),
     saveSettings: value => current.saveSettings(value),
     saveProfile: value => current.saveProfile(value),
     addAttachment: (coinId, kind, filename, bytes) => {
@@ -113,7 +115,92 @@ test("desktop upgrades version three without changing historical sales", () => {
     store = new Store(folder);
     assert.deepEqual(store.coin(coin.id), sold);
     const check = new DatabaseSync(path.join(folder, "dealer.sqlite"));
-    try { assert.equal(check.prepare("PRAGMA user_version").get()?.user_version, 4); } finally { check.close(); }
+    try { assert.equal(check.prepare("PRAGMA user_version").get()?.user_version, 8); } finally { check.close(); }
+  } finally { store.close(); rmSync(folder, { recursive: true, force: true }); }
+});
+
+test("desktop upgrades a version-four profile while preserving labels and sales", () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "dealer-v4-"));
+  let store = new Store(folder);
+  try {
+    const profile = store.profile();
+    profile.builtins.find(field => field.id === "name")!.label = "Issuer";
+    store.saveProfile(profile);
+    const coin = store.saveCoin(null, sample());
+    const sold = store.sellCoin(coin.id, {
+      soldDate: "2026-12-15", grossPrice: 20000, feeBps: 1250, fixedFee: 30, otherCosts: 500,
+      platform: "Marketplace", customerName: "", customerContact: "", notes: ""
+    });
+    store.close();
+    const db = new DatabaseSync(path.join(folder, "dealer.sqlite"));
+    try {
+      profile.builtins = profile.builtins.filter(field => !["grade", "provenance", "location"].includes(field.id));
+      db.prepare("UPDATE profile SET data=? WHERE id=1").run(JSON.stringify(profile));
+      db.exec("PRAGMA user_version=4;");
+    } finally { db.close(); }
+    store = new Store(folder);
+    assert.deepEqual(store.coin(coin.id), sold);
+    assert.equal(store.profile().builtins.find(field => field.id === "name")?.label, "Issuer");
+    for (const id of ["grade", "provenance", "location"])
+      assert.equal(store.profile().builtins.find(field => field.id === id)?.visible, true);
+  } finally { store.close(); rmSync(folder, { recursive: true, force: true }); }
+});
+
+test("desktop upgrades version six, preserving sales and applying the legacy 10% target", () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "dealer-v6-"));
+  let store = new Store(folder);
+  try {
+    const coin = store.saveCoin(null, sample());
+    const sold = store.sellCoin(coin.id, {
+      soldDate: "2026-12-15", grossPrice: 20000, feeBps: 1250, fixedFee: 30, otherCosts: 500,
+      platform: "Marketplace", customerName: "Buyer", customerContact: "", notes: ""
+    });
+    const legacy = store.saveCoin(null, sample());
+    const profile = store.profile();
+    profile.builtins = profile.builtins.filter(field => field.id !== "desiredProfitBps");
+    profile.builtins.push({ id: "desiredNet", label: "Desired net", visible: true });
+    store.close();
+    const db = new DatabaseSync(path.join(folder, "dealer.sqlite"));
+    try {
+      db.prepare("UPDATE profile SET data=? WHERE id=1").run(JSON.stringify(profile));
+      db.prepare("UPDATE coins SET data=? WHERE id=?").run(JSON.stringify({ ...sample(), status: "Purchased" }), legacy.id);
+      db.exec("DROP TABLE sale_events; PRAGMA user_version=6;");
+    } finally { db.close(); }
+    store = new Store(folder);
+    assert.deepEqual(store.coin(coin.id), sold);
+    assert.equal(store.coin(legacy.id).status, "Purchased");
+    assert.throws(() => store.saveCoin(legacy.id, store.coin(legacy.id)), /receipt date/);
+    assert.equal(store.coin(coin.id).desiredProfitBps ?? 1000, 1000);
+    assert.ok(store.profile().builtins.some(field => field.id === "desiredProfitBps"));
+    assert.ok(!store.profile().builtins.some(field => field.id === "desiredNet"));
+  } finally { store.close(); rmSync(folder, { recursive: true, force: true }); }
+});
+
+test("desktop upgrades version seven profiles without changing sale history", () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "dealer-v7-"));
+  let store = new Store(folder);
+  try {
+    const coin = store.saveCoin(null, sample());
+    const sale = { soldDate: "2026-12-15", grossPrice: 20000, feeBps: 1250, fixedFee: 30, otherCosts: 500,
+      platform: "Marketplace", customerName: "Buyer", customerContact: "Contact", notes: "Notes" };
+    store.sellCoin(coin.id, sale);
+    store.correctSale(coin.id, { ...sale, grossPrice: 21000 }, "Adjustment");
+    const returned = store.returnSale(coin.id, { returnedDate: "2026-12-20", refund: 21000, feesRecovered: 0, returnCosts: 0, reason: "Return" });
+    const profile = store.profile();
+    profile.builtins.find(field => field.id === "name")!.label = "Issuer";
+    profile.builtins.find(field => field.id === "location")!.visible = false;
+    profile.builtins = profile.builtins.filter(field => !field.id.startsWith("sale.") && !field.id.startsWith("return."));
+    store.close();
+    const db = new DatabaseSync(path.join(folder, "dealer.sqlite"));
+    try {
+      db.prepare("UPDATE profile SET data=? WHERE id=1").run(JSON.stringify(profile));
+      db.exec("PRAGMA user_version=7;");
+    } finally { db.close(); }
+    store = new Store(folder);
+    assert.deepEqual(store.coin(coin.id), returned);
+    assert.deepEqual(store.profile().builtins.slice(0, profile.builtins.length), profile.builtins);
+    assert.ok(store.profile().builtins.some(field => field.id === "sale.customerName" && field.visible));
+    assert.ok(store.profile().builtins.some(field => field.id === "return.refund" && field.visible));
   } finally { store.close(); rmSync(folder, { recursive: true, force: true }); }
 });
 

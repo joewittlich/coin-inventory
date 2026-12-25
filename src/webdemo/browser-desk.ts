@@ -1,11 +1,11 @@
-import { validateCoin, validateSale, validateSettings } from "../shared/domain";
-import { defaultProfile, validateCustomValues, validateProfile } from "../shared/profile";
+import { text, validateCoin, validateReturn, validateSale, validateSettings } from "../shared/domain";
+import { defaultProfile, upgradeProfile, validateCustomValues, validateProfile } from "../shared/profile";
 import {
-  DEFAULT_SETTINGS, DESK_SCHEMA_VERSION, assertCoinEditable, assertEditStatusAllowed, assertNewCoinAllowed,
+  DEFAULT_SETTINGS, DESK_SCHEMA_VERSION, assertCoinEditable, assertEditStatusAllowed, assertNewCoinAllowed, assertReceiptStatus, assertReturnedCoinEdit,
   assertSaleDateAfterReceipt, assertSettingsChange, assertSellable, attachmentStoredName, buildSale, prepareAttachment,
   stockNumberFor
 } from "../shared/desk-core";
-import { Attachment, AttachmentKind, Coin, CoinRecord, DeskDocument, Profile, Settings, Snapshot } from "../shared/types";
+import { Attachment, AttachmentKind, Coin, CoinRecord, DeskDocument, Profile, SaleEvent, Settings, Snapshot } from "../shared/types";
 import { DeskStorage } from "./storage";
 
 // Browser desk for the GitHub Pages demo: same DeskAPI contract and shared
@@ -30,8 +30,8 @@ export class WebDesk {
       await storage.save(migrated);
       return new WebDesk(storage, migrated);
     }
-    if (loaded.schemaVersion === 2 || loaded.schemaVersion === 3) {
-      const migrated: DeskDocument = { ...loaded, schemaVersion: DESK_SCHEMA_VERSION, profile: validateProfile(loaded.profile) };
+    if (loaded.schemaVersion === 2 || loaded.schemaVersion === 3 || loaded.schemaVersion === 4 || loaded.schemaVersion === 5 || loaded.schemaVersion === 6 || loaded.schemaVersion === 7) {
+      const migrated: DeskDocument = { ...loaded, schemaVersion: DESK_SCHEMA_VERSION, profile: upgradeProfile(loaded.profile) };
       await storage.save(migrated);
       return new WebDesk(storage, migrated);
     }
@@ -52,7 +52,8 @@ export class WebDesk {
 
   private toCoin(record: CoinRecord): Coin {
     return { ...validateCoin(record.data), id: record.id, stockNumber: record.stockNumber,
-      createdAt: record.createdAt, updatedAt: record.updatedAt, sale: record.sale ? { ...record.sale } : null };
+      createdAt: record.createdAt, updatedAt: record.updatedAt, sale: record.sale ? { ...record.sale } : null,
+      saleHistory: structuredClone(record.saleHistory ?? []) };
   }
 
   settings(): Settings {
@@ -92,6 +93,7 @@ export class WebDesk {
 
   async saveCoin(id: number | null, value: unknown): Promise<Coin> {
     const input = validateCoin(value);
+    assertReceiptStatus(input);
     const now = new Date().toISOString();
     if (id === null) {
       input.customValues = validateCustomValues(input.customValues, this.profile());
@@ -112,6 +114,7 @@ export class WebDesk {
     const existing = this.coin(id);
     assertCoinEditable(existing);
     assertEditStatusAllowed(input);
+    assertReturnedCoinEdit(existing, input);
     input.customValues = validateCustomValues(input.customValues, this.profile(), existing.customValues);
     const record = this.record(id);
     const previous = { data: record.data, updatedAt: record.updatedAt };
@@ -147,6 +150,40 @@ export class WebDesk {
       record.updatedAt = previous.updatedAt;
       throw error;
     }
+    return this.coin(id);
+  }
+
+  async correctSale(id: number, value: unknown, reason: unknown): Promise<Coin> {
+    const coin = this.coin(id);
+    if (!coin.sale || coin.status !== "Sold") throw new Error("No completed sale to correct.");
+    const why = text(reason, "Correction reason", true);
+    const input = validateSale(value);
+    assertSaleDateAfterReceipt(coin, input);
+    const now = new Date().toISOString();
+    const event: SaleEvent = { kind: "correction", recordedAt: now, reason: why, previous: coin.sale };
+    const record = this.record(id);
+    const previous = { sale: record.sale, saleHistory: record.saleHistory, updatedAt: record.updatedAt };
+    record.sale = buildSale(input);
+    record.saleHistory = [...(record.saleHistory ?? []), event];
+    record.updatedAt = now;
+    try { await this.commit(); } catch (error) { Object.assign(record, previous); throw error; }
+    return this.coin(id);
+  }
+
+  async returnSale(id: number, value: unknown): Promise<Coin> {
+    const coin = this.coin(id);
+    if (!coin.sale || coin.status !== "Sold") throw new Error("No completed sale to return.");
+    const details = validateReturn(value);
+    if (details.returnedDate < coin.sale.soldDate) throw new Error("Return date cannot precede sale date.");
+    const now = new Date().toISOString();
+    const event: SaleEvent = { kind: "return", recordedAt: now, sale: coin.sale, details };
+    const record = this.record(id);
+    const previous = { data: record.data, sale: record.sale, saleHistory: record.saleHistory, updatedAt: record.updatedAt };
+    record.data = validateCoin({ ...coin, status: "Received" });
+    record.sale = null;
+    record.saleHistory = [...(record.saleHistory ?? []), event];
+    record.updatedAt = now;
+    try { await this.commit(); } catch (error) { Object.assign(record, previous); throw error; }
     return this.coin(id);
   }
 
@@ -206,7 +243,7 @@ export class WebDesk {
 
   exportPayload(): Record<string, unknown> {
     const snapshot = this.snapshot();
-    return { schema: "coin-dealer-private/v4", exportedAt: new Date().toISOString(),
+    return { schema: "coin-dealer-private/v8", exportedAt: new Date().toISOString(),
       settings: snapshot.settings, profile: snapshot.profile, coins: snapshot.coins, attachments: snapshot.attachments };
   }
 }

@@ -2,11 +2,11 @@ import { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { Attachment, AttachmentKind, Coin, Profile, Settings, Snapshot } from "../shared/types";
-import { validateCoin, validateSale, validateSettings } from "../shared/domain";
-import { defaultProfile, validateCustomValues, validateProfile } from "../shared/profile";
+import { Attachment, AttachmentKind, Coin, Profile, SaleEvent, Settings, Snapshot } from "../shared/types";
+import { text, validateCoin, validateReturn, validateSale, validateSettings } from "../shared/domain";
+import { defaultProfile, upgradeProfile, validateCustomValues, validateProfile } from "../shared/profile";
 import {
-  DEFAULT_SETTINGS, assertCoinEditable, assertEditStatusAllowed, assertNewCoinAllowed, assertSaleDateAfterReceipt,
+  DEFAULT_SETTINGS, assertCoinEditable, assertEditStatusAllowed, assertNewCoinAllowed, assertReceiptStatus, assertReturnedCoinEdit, assertSaleDateAfterReceipt,
   assertSettingsChange, assertSellable, attachmentStoredName, buildSale, prepareAttachment, resolveAttachmentKind,
   stockNumberFor
 } from "../shared/desk-core";
@@ -28,7 +28,7 @@ export class Store {
     try {
       this.db.exec("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4) throw new Error("This database requires a newer version of Coin Dealer Desk.");
+      if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7 && version !== 8) throw new Error("This database requires a newer version of Coin Dealer Desk.");
       this.db.exec("BEGIN IMMEDIATE");
       try {
         this.db.exec(`
@@ -41,14 +41,22 @@ export class Store {
             id INTEGER PRIMARY KEY AUTOINCREMENT, coin_id INTEGER NOT NULL REFERENCES coins(id),
             kind TEXT NOT NULL, original_name TEXT NOT NULL, stored_name TEXT UNIQUE NOT NULL, mime TEXT NOT NULL
           );
+          CREATE TABLE IF NOT EXISTS sale_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, coin_id INTEGER NOT NULL REFERENCES coins(id), data TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS sale_events_coin_id_id ON sale_events(coin_id, id);
         `);
         this.db.prepare("INSERT OR IGNORE INTO settings(id,data) VALUES(1,?)").run(JSON.stringify(DEFAULT_SETTINGS));
         if (version === 0 || version === 1) {
           this.db.exec("CREATE TABLE IF NOT EXISTS profile (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)");
           this.db.prepare("INSERT OR IGNORE INTO profile(id,data) VALUES(1,?)").run(JSON.stringify(defaultProfile()));
         }
-        if (version === 2) this.profile();
-        this.db.exec("PRAGMA user_version=4; COMMIT;");
+        if (version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7) {
+          const row = this.db.prepare("SELECT data FROM profile WHERE id=1").get();
+          if (!row || typeof row.data !== "string") throw new Error("Profile is missing.");
+          this.db.prepare("UPDATE profile SET data=? WHERE id=1").run(JSON.stringify(upgradeProfile(JSON.parse(row.data))));
+        }
+        this.db.exec("PRAGMA user_version=8; COMMIT;");
       } catch (error) {
         this.db.exec("ROLLBACK");
         throw error;
@@ -98,8 +106,10 @@ export class Store {
   }
 
   private decode(row: CoinRow): Coin {
+    const saleHistory = this.db.prepare("SELECT data FROM sale_events WHERE coin_id=? ORDER BY id").all(row.id)
+      .map(event => JSON.parse(String(event.data)) as SaleEvent);
     return { ...validateCoin(JSON.parse(row.data)), id: row.id, stockNumber: row.stock_number,
-      createdAt: row.created_at, updatedAt: row.updated_at, sale: row.sale ? JSON.parse(row.sale) : null };
+      createdAt: row.created_at, updatedAt: row.updated_at, sale: row.sale ? JSON.parse(row.sale) : null, saleHistory };
   }
 
   coin(id: number): Coin {
@@ -117,6 +127,7 @@ export class Store {
 
   saveCoin(id: number | null, value: unknown): Coin {
     const input = validateCoin(value);
+    assertReceiptStatus(input);
     const now = new Date().toISOString();
     if (id === null) {
       input.customValues = validateCustomValues(input.customValues, this.profile());
@@ -138,6 +149,7 @@ export class Store {
     const existing = this.coin(id);
     assertCoinEditable(existing);
     assertEditStatusAllowed(input);
+    assertReturnedCoinEdit(existing, input);
     input.customValues = validateCustomValues(input.customValues, this.profile(), existing.customValues);
     this.db.prepare("UPDATE coins SET data=?,updated_at=? WHERE id=?").run(JSON.stringify(input), now, id);
     return this.coin(id);
@@ -152,6 +164,40 @@ export class Store {
     const updated = validateCoin({ ...coin, status: "Sold" });
     this.db.prepare("UPDATE coins SET data=?,sale=?,updated_at=? WHERE id=? AND sale IS NULL").run(
       JSON.stringify(updated), JSON.stringify(sale), new Date().toISOString(), id);
+    return this.coin(id);
+  }
+
+  correctSale(id: number, value: unknown, reason: unknown): Coin {
+    const coin = this.coin(id);
+    if (!coin.sale || coin.status !== "Sold") throw new Error("No completed sale to correct.");
+    const why = text(reason, "Correction reason", true);
+    const input = validateSale(value);
+    assertSaleDateAfterReceipt(coin, input);
+    const now = new Date().toISOString();
+    const event: SaleEvent = { kind: "correction", recordedAt: now, reason: why, previous: coin.sale };
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare("INSERT INTO sale_events(coin_id,data) VALUES(?,?)").run(id, JSON.stringify(event));
+      this.db.prepare("UPDATE coins SET sale=?,updated_at=? WHERE id=?").run(JSON.stringify(buildSale(input)), now, id);
+      this.db.exec("COMMIT");
+    } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+    return this.coin(id);
+  }
+
+  returnSale(id: number, value: unknown): Coin {
+    const coin = this.coin(id);
+    if (!coin.sale || coin.status !== "Sold") throw new Error("No completed sale to return.");
+    const details = validateReturn(value);
+    if (details.returnedDate < coin.sale.soldDate) throw new Error("Return date cannot precede sale date.");
+    const now = new Date().toISOString();
+    const event: SaleEvent = { kind: "return", recordedAt: now, sale: coin.sale, details };
+    const updated = validateCoin({ ...coin, status: "Received" });
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare("INSERT INTO sale_events(coin_id,data) VALUES(?,?)").run(id, JSON.stringify(event));
+      this.db.prepare("UPDATE coins SET data=?,sale=NULL,updated_at=? WHERE id=?").run(JSON.stringify(updated), now, id);
+      this.db.exec("COMMIT");
+    } catch (error) { this.db.exec("ROLLBACK"); throw error; }
     return this.coin(id);
   }
 
