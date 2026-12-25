@@ -90,6 +90,23 @@ function serve() {
     assert.ok(await designer.evaluate(() => window.graphicDecodes) > 0);
     await designerContext.close();
 
+    const unavailableContext = await browser.newContext();
+    const unavailable = await unavailableContext.newPage();
+    const unavailableErrors = [];
+    unavailable.on("pageerror", error => unavailableErrors.push(error.message));
+    await unavailable.addInitScript(() => {
+      Storage.prototype.getItem = () => { throw new Error("storage unavailable"); };
+      Storage.prototype.setItem = () => { throw new Error("storage unavailable"); };
+    });
+    await unavailable.goto(url);
+    await unavailable.getByText("Unable to load the appearance preference", { exact: false }).waitFor().catch(async error => {
+      throw new Error(`${error.message}\nNotification: ${await unavailable.locator("#notification").textContent()}\nErrors: ${unavailableErrors.join("; ")}`);
+    });
+    await unavailable.locator("#theme-toggle").click();
+    assert.equal(await unavailable.locator("#theme-toggle").getAttribute("aria-pressed"), "true");
+    await unavailable.getByText("Unable to save the appearance preference", { exact: false }).waitFor();
+    await unavailableContext.close();
+
     const context = await browser.newContext();
     const page = await context.newPage();
     const errors = [];
@@ -98,6 +115,43 @@ function serve() {
 
     await page.goto(url);
     await page.locator("#demo-banner").waitFor({ state: "visible" });
+
+    const theme = page.locator("#theme-toggle");
+    assert.equal(await theme.getAttribute("aria-pressed"), "false");
+    await theme.focus();
+    await page.keyboard.press("Space");
+    assert.equal(await theme.getAttribute("aria-pressed"), "true");
+    const contrast = await page.evaluate(() => {
+      const ratio = (foreground, background) => {
+        const luminance = value => {
+          const channels = value.match(/\d+/g).slice(0, 3).map(Number).map(channel => {
+            const s = channel / 255;
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+        };
+        const a = luminance(foreground), b = luminance(background);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      };
+      return [[".stat", ".stat"], [".stat span", ".stat"], ["#search", "#search"],
+        ["#add-btn", "#add-btn"], ["th", "th"], [".demo-banner", ".demo-banner"],
+        ["#theme-toggle", "aside"], ["#sell-btn", "#sell-btn"],
+        ["#profile-view .muted", "#profile-view"], ["#review-dialog", "#review-dialog"]].map(([text, background]) => ({
+          text, value: ratio(getComputedStyle(document.querySelector(text)).color,
+            getComputedStyle(document.querySelector(background)).backgroundColor)
+        }));
+    });
+    for (const result of contrast) assert.ok(result.value >= 4.5, `${result.text} contrast: ${result.value}`);
+    await page.reload();
+    await page.locator("#demo-banner").waitFor({ state: "visible" });
+    assert.equal(await theme.getAttribute("aria-pressed"), "true");
+    await theme.click();
+    assert.equal(await theme.getAttribute("aria-pressed"), "false");
+    await page.reload();
+    await page.locator("#demo-banner").waitFor({ state: "visible" });
+    assert.equal(await theme.getAttribute("aria-pressed"), "false");
+    await theme.click();
+    assert.equal(await theme.getAttribute("aria-pressed"), "true");
 
     await page.locator("#profile-nav").click();
     const nameRow = page.locator('#profile-builtins .profile-row[data-id="name"]');
@@ -124,6 +178,9 @@ function serve() {
     await page.locator("#inventory-nav").click();
     await page.locator("#add-btn").click();
     await page.locator('[name="name"]').fill("Crispus");
+    await theme.click();
+    await theme.click();
+    assert.equal(await page.locator('[name="name"]').inputValue(), "Crispus");
     await page.locator('[name="title"]').fill("Caesar");
     await page.locator('[name="series"]').selectOption("roman");
     await page.locator('[name="status"]').selectOption("Received");
@@ -139,6 +196,8 @@ function serve() {
     await page.locator(`[name="${ids.number}"]`).fill("-1.25");
     await page.locator(`[name="${ids.dropdown}"]`).selectOption("Fine");
     assert.equal(await page.locator("#flip-preview").textContent(), "Issuer: Crispus\nCollection: Cabinet A");
+    assert.equal(await page.locator("#flip-preview").evaluate(element => getComputedStyle(element).backgroundColor), "rgb(255, 255, 255)");
+    assert.equal(await page.locator("#flip-preview").evaluate(element => getComputedStyle(element).color), "rgb(17, 17, 17)");
     await page.locator("#save-coin").click();
     assert.equal(await page.locator("#review-dialog").isVisible(), true);
     await page.locator("#review-confirm").click();
@@ -177,6 +236,7 @@ function serve() {
     assert.deepEqual((await page.evaluate(() => window.desk.snapshot())).value.coins[0], soldBefore);
     await page.emulateMedia({ media: "print" });
     assert.equal(await page.locator("#flip-preview").isVisible(), true);
+    assert.equal(await page.locator("#flip-preview").evaluate(element => getComputedStyle(element).color), "rgb(37, 45, 43)");
     assert.equal(await page.locator("#demo-banner").isVisible(), false);
     await page.emulateMedia({ media: "screen" });
 
@@ -217,6 +277,7 @@ function serve() {
     await page.locator("#inventory-rows button.coin-link").first().click();
     await page.locator("#flip-visual-preview .ticket-face").first().waitFor();
     assert.equal(await page.locator("#flip-visual-preview .ticket-face").count(), 2);
+    assert.equal(await page.locator("#flip-visual-preview .ticket-face").first().evaluate(element => getComputedStyle(element).backgroundColor), "rgb(255, 255, 255)");
     assert.match(await page.locator('#flip-visual-preview [data-side="front"]').textContent(), /Sold: Crispus \/ Cabinet A/);
     assert.equal(await page.locator('#flip-visual-preview [data-side="back"] img').count(), 1);
     assert.deepEqual((await page.evaluate(() => window.desk.snapshot())).value.coins[0], soldBefore);
@@ -225,6 +286,7 @@ function serve() {
     await page.locator("#print-flip").click();
     await page.waitForFunction(() => document.body.classList.contains("printing-visual"));
     await page.emulateMedia({ media: "print" });
+    assert.equal(await page.locator("#ticket-print-root .ticket-face").first().evaluate(element => getComputedStyle(element).backgroundColor), "rgb(255, 255, 255)");
     const dimensions = await page.locator("#ticket-print-root .ticket-face").first().evaluate(element => {
       const rect = element.getBoundingClientRect(); return { width: rect.width, height: rect.height };
     });
@@ -281,7 +343,7 @@ function serve() {
     await page.waitForFunction(() => document.querySelector("#inventory-rows")?.children.length === 2);
 
     assert.deepEqual(errors, []);
-    console.log("Webdemo smoke passed: inventory, sale, visual editor, graphics, duplex/foldable printing, overflow, reset (no console errors).");
+    console.log("Webdemo smoke passed: theme, inventory, sale, visual editor, graphics, printing, overflow, reset (no console errors).");
   } finally {
     if (browser) await browser.close();
     server.close();
