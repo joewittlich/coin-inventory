@@ -105,6 +105,7 @@ dialog::backdrop { background: #14281c88; }
 @media print { body { display: block; background: white; } aside, header, #demo-banner, #notification, #summary, #inventory-view, #settings-view, #profile-view, #coin-form, .detail-side .panel:not(:first-child), .detail-side .panel:first-child > :not(pre) { display: none !important; } main { margin: 0; padding: 0; width: auto; } #editor-view { display: block !important; } .editor-layout, .detail-side { display: block; } .panel { border: 0; padding: 0; } pre { background: white; border: 1px solid #aaa; width: 90mm; font-size: 10pt; } }
 @media print {
   #ticket-print-root { display: none; }
+  body:not(.printing-visual) #flip-preview { display: block !important; }
   body.printing-visual > :not(#ticket-print-root) { display: none !important; }
   body.printing-visual #ticket-print-root { display: block; position: static; left: auto; top: auto; }
   .ticket-print-page { break-after: page; page-break-after: always; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
