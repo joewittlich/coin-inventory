@@ -1,6 +1,6 @@
 import { prepareAttachment } from "../desk-core";
 import { ticketFields } from "../profile";
-import { defaultTicketLayout, MAX_GRAPHIC_BYTES, validateTicketLayout } from "../ticket-layout";
+import { defaultTicketLayout, GraphicValidationCache, MAX_GRAPHIC_BYTES, validateTicketLayout } from "../ticket-layout";
 import { CoinInput, Profile, TicketItem, TicketLayout } from "../types";
 import { itemLabel, previewScale, ticketFace } from "./ticket-render";
 
@@ -33,7 +33,7 @@ export class TicketDesigner {
   private selectedId = "";
   private drag: { pointerId: number; x: number; y: number; rect: DOMRect; item: TicketItem; resize: boolean } | null = null;
 
-  constructor(private readonly hooks: Hooks) {
+  constructor(private readonly hooks: Hooks, private readonly graphicCache: GraphicValidationCache) {
     const form = node<HTMLElement>("layout-controls");
     form.addEventListener("input", event => event.stopPropagation());
     form.addEventListener("change", event => event.stopPropagation());
@@ -255,7 +255,7 @@ export class TicketDesigner {
     if (!layout?.enabled) return;
     const target = node<HTMLElement>("layout-canvas");
     try {
-      if (validate) validateTicketLayout(layout, ticketFields(this.hooks.profile()).map(field => field.id));
+      if (validate) validateTicketLayout(layout, ticketFields(this.hooks.profile()).map(field => field.id), this.graphicCache);
       const face = ticketFace(this.hooks.profile(), this.hooks.coin(), layout, this.side,
         { pixelsPerInch: previewScale(layout), guides: true, selectedId: this.selectedId });
       target.replaceChildren(face);

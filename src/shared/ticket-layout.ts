@@ -55,7 +55,19 @@ export function validateGraphicData(data: unknown): { dataUrl: string; size: num
   return { dataUrl: data, size: bytes.length };
 }
 
-export function validateTicketLayout(value: unknown, allowed: readonly string[]): TicketLayout {
+export class GraphicValidationCache {
+  private readonly entries = new WeakMap<object, { dataUrl: string; size: number }>();
+
+  validate(graphic: Record<string, unknown>): { dataUrl: string; size: number } {
+    const cached = this.entries.get(graphic);
+    if (cached && cached.dataUrl === graphic.dataUrl) return cached;
+    const checked = validateGraphicData(graphic.dataUrl);
+    this.entries.set(graphic, checked);
+    return checked;
+  }
+}
+
+export function validateTicketLayout(value: unknown, allowed: readonly string[], cache?: GraphicValidationCache): TicketLayout {
   const data = object(value);
   const widthIn = number(data.widthIn, "Ticket width", 0.5, 2);
   const heightIn = number(data.heightIn, "Ticket height", 0.5, 2);
@@ -74,7 +86,7 @@ export function validateTicketLayout(value: unknown, allowed: readonly string[])
     if (typeof graphic.id !== "string" || !graphic.id.startsWith("graphic-") || !ID.test(graphic.id) || ids.has(graphic.id))
       throw new Error("Invalid or duplicate graphic ID.");
     ids.add(graphic.id);
-    const checked = validateGraphicData(graphic.dataUrl);
+    const checked = cache ? cache.validate(graphic) : validateGraphicData(graphic.dataUrl);
     total += checked.size;
     return { id: graphic.id, name: text(graphic.name, "Graphic name", true), dataUrl: checked.dataUrl };
   });

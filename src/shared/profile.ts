@@ -1,6 +1,6 @@
 import { CoinInput, CustomField, CustomFieldType, Profile, SERIES } from "./types";
 import { flipFor, text } from "./domain";
-import { validateTicketLayout, validateTicketTemplate } from "./ticket-layout";
+import { GraphicValidationCache, validateTicketLayout, validateTicketTemplate } from "./ticket-layout";
 
 export interface FieldDefinition {
   name: string;
@@ -60,7 +60,7 @@ function flag(value: unknown): boolean {
   return value;
 }
 
-export function validateProfile(value: unknown, previous?: Profile): Profile {
+export function validateProfile(value: unknown, previous?: Profile, graphicCache?: GraphicValidationCache): Profile {
   const data = object(value);
   if (!Array.isArray(data.builtins) || data.builtins.length !== BUILTIN_FIELDS.length ||
       !Array.isArray(data.customFields) || data.customFields.length > 100)
@@ -101,7 +101,7 @@ export function validateProfile(value: unknown, previous?: Profile): Profile {
   const profile: Profile = { builtins, customFields, ticketTemplate, ticketLayout: null };
   if (ticketTemplate !== null) validateTemplate(ticketTemplate, profile);
   if (data.ticketLayout !== undefined && data.ticketLayout !== null)
-    profile.ticketLayout = validateTicketLayout(data.ticketLayout, ticketFields(profile).map(field => field.id));
+    profile.ticketLayout = validateTicketLayout(data.ticketLayout, ticketFields(profile).map(field => field.id), graphicCache);
   return profile;
 }
 

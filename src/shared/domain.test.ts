@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { costOf, feeFor, flipFor, listingPrice, validateCoin, validateSettings } from "./domain";
 import { sample } from "./test-fixtures";
 import { defaultProfile, profileFlip, validateProfile } from "./profile";
-import { defaultTicketLayout } from "./ticket-layout";
+import { defaultTicketLayout, GraphicValidationCache, validateTicketLayout } from "./ticket-layout";
 
 test("listing price reaches net target and no lower cent does, including boundary rounding", () => {
   for (const target of [0, 1, 99, 100, 18000, 100_000_000_000]) {
@@ -88,6 +88,39 @@ test("visual layouts validate geometry, graphics, public fields, and print mode"
   const mode = structuredClone(profile);
   mode.ticketLayout!.backEnabled = false;
   assert.throws(() => validateProfile(mode), /Enable the back/);
+});
+
+test("preview graphic cache revalidates changes and never bypasses persistence validation", () => {
+  const profile = defaultProfile();
+  const layout = defaultTicketLayout();
+  const graphic = { id: "graphic-11111111-1111-4111-8111-111111111111", name: "logo.png",
+    dataUrl: "data:image/png;base64,iVBORw0KGgo=" };
+  layout.graphics.push(graphic);
+  profile.ticketLayout = layout;
+  const cache = new GraphicValidationCache();
+  const original = globalThis.atob;
+  let decodes = 0;
+  globalThis.atob = value => { decodes++; return original(value); };
+  try {
+    validateProfile(profile, undefined, cache);
+    validateTicketLayout(layout, ["name"], cache);
+    assert.equal(decodes, 1);
+    layout.widthIn = 3;
+    assert.throws(() => validateProfile(profile, undefined, cache), /Ticket width/);
+    layout.widthIn = 1.75;
+    graphic.dataUrl = "data:image/png;base64,bm90IGFuIGltYWdl";
+    assert.throws(() => validateProfile(profile, undefined, cache), /contents/);
+    graphic.dataUrl = "data:image/png;base64,iVBORw0KGgo=";
+    validateProfile(profile, undefined, cache);
+    assert.equal(decodes, 2);
+    validateProfile(profile);
+    assert.equal(decodes, 3);
+    layout.graphics[0] = { ...graphic };
+    validateProfile(profile, undefined, cache);
+    assert.equal(decodes, 4);
+  } finally {
+    globalThis.atob = original;
+  }
 });
 
 test("validation rejects bad dates, unknown ranks, unsupported currencies and invalid money", () => {

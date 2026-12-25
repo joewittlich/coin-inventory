@@ -62,6 +62,17 @@ function serve() {
     await designer.locator("#graphic-upload").setInputFiles(png);
     await designer.locator("#graphic-select option").waitFor({ state: "attached" });
     await designer.locator("#layout-add-text").click();
+    await designer.evaluate(() => {
+      const original = window.atob;
+      window.graphicDecodes = 0;
+      window.atob = value => { window.graphicDecodes++; return original(value); };
+    });
+    await designer.locator("#item-text").fill("{{notes}}");
+    assert.match(await designer.locator("#layout-message").textContent(), /private/);
+    await designer.locator("#item-text").fill("{{name}}");
+    await designer.locator("#item-x").fill("15");
+    await designer.locator('#profile-builtins .profile-row[data-id="name"] [data-field="label"]').fill("Issuer");
+    assert.equal(await designer.evaluate(() => window.graphicDecodes), 0);
     assert.equal(await designer.locator("#item-x").isDisabled(), false);
     await designer.locator("#item-font").fill("2");
     const textId = await designer.locator("#layout-item").inputValue();
@@ -76,6 +87,7 @@ function serve() {
     await designer.evaluate(() => { document.querySelector("#notification").textContent = ""; });
     await designer.locator('#profile-form button[type="submit"]').click();
     await designer.getByText("Profile and ticket saved.").waitFor();
+    assert.ok(await designer.evaluate(() => window.graphicDecodes) > 0);
     await designerContext.close();
 
     const context = await browser.newContext();

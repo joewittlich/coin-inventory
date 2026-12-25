@@ -1,5 +1,6 @@
 import { costOf, feeFor, listingPrice, validateCoin, validateSale, validateSettings } from "../domain";
 import { BUILTIN_FIELDS, profileFlip, ticketFields, validateCustomValues, validateProfile } from "../profile";
+import { GraphicValidationCache } from "../ticket-layout";
 import { Coin, CoinInput, CustomFieldType, DeskAPI, Profile, Result, SaleInput, Snapshot } from "../types";
 import { TicketDesigner } from "./ticket-designer";
 import { assertPrintReady, createPrintPages, ticketFace } from "./ticket-render";
@@ -15,6 +16,7 @@ let photoGeneration = 0;
 let profileDraft: Profile;
 let currentView: "inventory" | "editor" | "settings" | "profile" = "inventory";
 let designer: TicketDesigner;
+const graphicPreviewCache = new GraphicValidationCache();
 
 function el<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.querySelector<T>(`#${id}`);
@@ -252,7 +254,7 @@ function updateTicketEditor(): void {
   }));
   if ([...select.options].some(option => option.value === selectedField)) select.value = selectedField;
   try {
-    const profile = validateProfile(profileDraft, state.profile);
+    const profile = validateProfile(profileDraft, state.profile, graphicPreviewCache);
     el("ticket-preview").textContent = profileFlip(state.coins[0] ?? blankCoin(), profile);
   } catch (error) {
     el("ticket-preview").textContent = error instanceof Error ? error.message : String(error);
@@ -436,7 +438,7 @@ designer = new TicketDesigner({
   changed: () => { dirty = true; },
   error: message => notify(message, true),
   run: action => { void run(action); }
-});
+}, graphicPreviewCache);
 click("inventory-nav", () => { if (canLeave()) { dirty = false; show("inventory"); } });
 click("new-nav", () => { if (canLeave()) return edit(null); });
 click("add-btn", () => edit(null));
