@@ -38,7 +38,9 @@
         <div class="section-heading"><h3>Coin record</h3><span id="stock-label" class="badge">Number assigned on confirmed save</span></div>
         <div id="coin-fields" class="fields"></div>
         <h3>Purchase &amp; receipt</h3><div id="purchase-fields" class="fields"></div>
-        <h3>Sale target</h3><p class="muted">Enter what you want to receive after platform fees. These fee settings are saved with this coin.</p><div id="pricing-fields" class="fields"></div>
+        <h3>Sale target</h3><p class="muted">Enter what you want to receive after platform fees. Buyer-paid shipping and tax affect processing fees, not proceeds. These estimates are saved with this coin.</p>
+        <label>Apply platform preset<select id="coin-platform-preset"><option value="">Choose a preset</option><option value="whatnot">Whatnot - U.S. coins, standard tier</option></select></label>
+        <div id="pricing-fields" class="fields"></div>
         <div id="pricing-preview" class="pricing-card" aria-live="polite"></div>
         <div class="form-actions"><button type="button" id="cancel-edit">Back to inventory</button><button type="submit" id="save-coin" class="primary">Review &amp; save</button><button type="button" id="sell-btn" class="accent" hidden>Record sale</button></div>
       </form>
@@ -103,12 +105,12 @@
     </section>
     <section id="settings-view" class="panel settings-panel" hidden>
       <h3>Default sale platform</h3><p class="muted">Defaults apply to new coins only. Existing coins and completed sales retain their own fee snapshots.</p>
-      <form id="settings-form"><div id="settings-fields" class="fields"></div><button class="primary" type="submit">Save settings</button></form>
+      <form id="settings-form"><label>Apply platform preset<select id="settings-platform-preset"><option value="">Choose a preset</option><option value="whatnot">Whatnot - U.S. coins, standard tier</option></select></label><div id="settings-fields" class="fields"></div><p class="muted">Presets are starting points: verify your current tier, category, promotions and order fees.</p><button class="primary" type="submit">Save settings</button></form>
       <h3>Local data &amp; backups</h3><p id="backup-help">Keep a backup on another drive after each working session. Backups include the SQLite database and copied photos / invoices, with verification before success is reported.</p><p id="data-path" class="path"></p><p class="muted">Private exports include purchase prices and customer information. They are not public catalog exports and do not include attachment bytes. No information is sent to AI services.</p>
     </section>
   </main>
   <dialog id="review-dialog"><h2>Confirm coin record</h2><p id="review-description"></p><pre id="review-flip"></pre><div id="review-visual" class="ticket-previews" hidden></div><div id="review-pricing"></div><p class="muted">Confirm attribution yourself. Saving does not certify identification. A new stock number is permanent and never reused.</p><div class="form-actions"><button id="review-cancel">Keep editing</button><button id="review-confirm" class="primary">Confirm &amp; save</button></div></dialog>
-  <dialog id="sale-dialog"><h2>Record completed sale</h2><p class="muted">Review carefully: completed sales are locked in version one. Price is the gross amount collected, before platform fees.</p><form id="sale-form"><div id="sale-fields" class="fields"></div><div id="sale-preview" class="pricing-card" aria-live="polite"></div><div class="form-actions"><button type="button" id="sale-cancel">Cancel</button><button type="submit" class="primary">Review sale</button></div></form></dialog>
+  <dialog id="sale-dialog"><h2>Record completed sale</h2><p class="muted">Review carefully: completed sales are locked. Price is the item price before fees. Buyer-paid shipping and tax are used only to calculate processing fees. One sale represents one coin; bundled orders may require manual fee allocation.</p><form id="sale-form"><label>Apply platform preset<select id="sale-platform-preset"><option value="">Choose a preset</option><option value="whatnot">Whatnot - U.S. coins, standard tier</option></select></label><div id="sale-fields" class="fields"></div><div id="sale-preview" class="pricing-card" aria-live="polite"></div><div class="form-actions"><button type="button" id="sale-cancel">Cancel</button><button type="submit" class="primary">Review sale</button></div></form></dialog>
   <dialog id="sale-confirm-dialog"><h2>Confirm completed sale</h2><p id="sale-confirm-description"></p><div class="form-actions"><button id="sale-confirm-cancel">Keep editing</button><button id="sale-confirm-save" class="primary">Confirm sale</button></div></dialog>
   <div id="ticket-print-root" aria-hidden="true"></div>
   <script src="renderer.js"></script>

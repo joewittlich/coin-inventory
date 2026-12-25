@@ -3,7 +3,7 @@ import { DeskAPI, Result } from "../shared/types";
 import { WebDesk } from "./browser-desk";
 import { IdbStorage } from "./idb-storage";
 import { DeskStorage, MemoryStorage } from "./storage";
-import { SAMPLE_COINS } from "./sample-data";
+import { SAMPLE_COINS, SAMPLE_SALES } from "./sample-data";
 
 function toResult<T>(action: () => Promise<T>): Promise<Result<T>> {
   return action()
@@ -67,13 +67,25 @@ function setupBanner(desk: WebDesk, storage: DeskStorage, persistent: boolean): 
   const text = document.querySelector<HTMLElement>("#demo-banner-text");
   if (text && !persistent)
     text.textContent = "Browser storage is unavailable, so data will not be saved after this tab closes. Demo of the desktop app, not the product.";
-  document.querySelector<HTMLButtonElement>("#demo-sample")?.addEventListener("click", () => {
+  const sampleButton = document.querySelector<HTMLButtonElement>("#demo-sample");
+  sampleButton?.addEventListener("click", () => {
     void (async () => {
+      sampleButton.disabled = true;
+      let loaded = 0;
       try {
-        for (const coin of SAMPLE_COINS) await desk.saveCoin(null, coin);
+        if (desk.settings().currency !== "USD") throw new Error("Sample prices are in USD. Reset the demo or select USD before loading them.");
+        for (const [index, input] of SAMPLE_COINS.entries()) {
+          const coin = await desk.saveCoin(null, input);
+          loaded++;
+          const sale = SAMPLE_SALES.get(index);
+          if (sale) await desk.sellCoin(coin.id, sale);
+        }
         await reload();
       } catch (error) {
-        window.alert(error instanceof Error ? error.message : String(error));
+        window.alert(`${loaded} sample records were created. ${error instanceof Error ? error.message : String(error)}`);
+        await reload();
+      } finally {
+        sampleButton.disabled = false;
       }
     })();
   });

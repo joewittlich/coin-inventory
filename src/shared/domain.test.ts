@@ -20,6 +20,27 @@ test("listing price reaches net target and no lower cent does, including boundar
   assert.throws(() => listingPrice(-1, 0, 0), /nonnegative/);
 });
 
+test("separate commission and processing include buyer shipping and tax", () => {
+  assert.equal(feeFor(1000, 400, 30, 290, 499, 85), 116);
+  for (const target of [0, 1, 50, 1000, 20000]) {
+    const gross = listingPrice(target, 400, 30, 290, 499, 85);
+    assert.ok(gross - feeFor(gross, 400, 30, 290, 499, 85) >= target);
+    for (let i = Math.max(0, gross - 5); i < gross; i++)
+      assert.ok(i - feeFor(i, 400, 30, 290, 499, 85) < target);
+  }
+  assert.throws(() => listingPrice(100, 8000, 0, 2000), /Combined/);
+});
+
+test("listing price is the first qualifying cent even when separately rounded fees jump together", () => {
+  for (const [commission, processing] of [[400, 290], [2500, 2500], [6000, 3500]]) {
+    for (let target = 0; target <= 200; target++) {
+      let expected = 0;
+      while (expected - feeFor(expected, commission!, 30, processing!, 499, 85) < target) expected++;
+      assert.equal(listingPrice(target, commission!, 30, processing!, 499, 85), expected);
+    }
+  }
+});
+
 test("purchase cost includes all acquisition components", () => {
   assert.equal(costOf(sample()), 12800);
 });

@@ -76,7 +76,7 @@ function registerHandlers(): void {
         (attachmentRelative !== ".." && !attachmentRelative.startsWith(".." + path.sep) && !path.isAbsolute(attachmentRelative)))
       throw new Error("Export cannot overwrite the database or managed attachments.");
     const snapshot = store.snapshot();
-    writeFileSync(picked.filePath, JSON.stringify({ schema: "coin-dealer-private/v3", exportedAt: new Date().toISOString(),
+    writeFileSync(picked.filePath, JSON.stringify({ schema: "coin-dealer-private/v4", exportedAt: new Date().toISOString(),
       settings: snapshot.settings, profile: snapshot.profile, coins: snapshot.coins, attachments: snapshot.attachments }, null, 2));
     return picked.filePath;
   });

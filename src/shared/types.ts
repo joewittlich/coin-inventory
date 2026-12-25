@@ -6,6 +6,7 @@ export interface Settings {
   platform: string;
   feeBps: number;
   fixedFee: number;
+  processingBps?: number;
 }
 export interface CoinInput {
   name: string;
@@ -36,6 +37,9 @@ export interface CoinInput {
   platform: string;
   feeBps: number;
   fixedFee: number;
+  processingBps?: number;
+  buyerShipping?: number;
+  buyerTax?: number;
   customValues?: Record<string, string>;
 }
 export type CustomFieldType = "text" | "textarea" | "date" | "number" | "dropdown";
@@ -92,6 +96,9 @@ export interface SaleInput {
   feeBps: number;
   fixedFee: number;
   otherCosts: number;
+  processingBps?: number;
+  buyerShipping?: number;
+  buyerTax?: number;
   platform: string;
   customerName: string;
   customerContact: string;
@@ -136,7 +143,7 @@ export interface CoinRecord {
   updatedAt: string;
 }
 export interface DeskDocument {
-  schemaVersion: 3;
+  schemaVersion: 4;
   settings: Settings;
   profile: Profile;
   coins: CoinRecord[];
@@ -146,7 +153,7 @@ export interface DeskDocument {
 }
 export type LegacyDeskDocument =
   | (Omit<DeskDocument, "schemaVersion" | "profile"> & { schemaVersion: 1 })
-  | (Omit<DeskDocument, "schemaVersion"> & { schemaVersion: 2 });
+  | (Omit<DeskDocument, "schemaVersion"> & { schemaVersion: 2 | 3 });
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export interface DeskAPI {
   snapshot(): Promise<Result<Snapshot>>;

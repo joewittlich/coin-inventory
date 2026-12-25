@@ -30,7 +30,7 @@ export class WebDesk {
       await storage.save(migrated);
       return new WebDesk(storage, migrated);
     }
-    if (loaded.schemaVersion === 2) {
+    if (loaded.schemaVersion === 2 || loaded.schemaVersion === 3) {
       const migrated: DeskDocument = { ...loaded, schemaVersion: DESK_SCHEMA_VERSION, profile: validateProfile(loaded.profile) };
       await storage.save(migrated);
       return new WebDesk(storage, migrated);
@@ -206,7 +206,7 @@ export class WebDesk {
 
   exportPayload(): Record<string, unknown> {
     const snapshot = this.snapshot();
-    return { schema: "coin-dealer-private/v3", exportedAt: new Date().toISOString(),
+    return { schema: "coin-dealer-private/v4", exportedAt: new Date().toISOString(),
       settings: snapshot.settings, profile: snapshot.profile, coins: snapshot.coins, attachments: snapshot.attachments };
   }
 }

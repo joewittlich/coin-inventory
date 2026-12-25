@@ -98,6 +98,25 @@ test("desktop upgrades a version-two profile without changing its existing ticke
   } finally { store.close(); rmSync(folder, { recursive: true, force: true }); }
 });
 
+test("desktop upgrades version three without changing historical sales", () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "dealer-v3-"));
+  let store = new Store(folder);
+  try {
+    const coin = store.saveCoin(null, sample());
+    const sold = store.sellCoin(coin.id, {
+      soldDate: "2026-12-15", grossPrice: 20000, feeBps: 1250, fixedFee: 30, otherCosts: 500,
+      platform: "Marketplace", customerName: "", customerContact: "", notes: ""
+    });
+    store.close();
+    const db = new DatabaseSync(path.join(folder, "dealer.sqlite"));
+    try { db.exec("PRAGMA user_version=3;"); } finally { db.close(); }
+    store = new Store(folder);
+    assert.deepEqual(store.coin(coin.id), sold);
+    const check = new DatabaseSync(path.join(folder, "dealer.sqlite"));
+    try { assert.equal(check.prepare("PRAGMA user_version").get()?.user_version, 4); } finally { check.close(); }
+  } finally { store.close(); rmSync(folder, { recursive: true, force: true }); }
+});
+
 test("a failed profile migration rolls back the database version", () => {
   const folder = mkdtempSync(path.join(tmpdir(), "dealer-migration-failure-"));
   const dbPath = path.join(folder, "dealer.sqlite");
