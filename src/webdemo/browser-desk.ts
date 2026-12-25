@@ -30,6 +30,11 @@ export class WebDesk {
       await storage.save(migrated);
       return new WebDesk(storage, migrated);
     }
+    if (loaded.schemaVersion === 2) {
+      const migrated: DeskDocument = { ...loaded, schemaVersion: DESK_SCHEMA_VERSION, profile: validateProfile(loaded.profile) };
+      await storage.save(migrated);
+      return new WebDesk(storage, migrated);
+    }
     if (loaded.schemaVersion !== DESK_SCHEMA_VERSION) throw new Error("This database requires a newer version of Coin Dealer Desk.");
     validateProfile(loaded.profile);
     return new WebDesk(storage, loaded);
@@ -201,7 +206,7 @@ export class WebDesk {
 
   exportPayload(): Record<string, unknown> {
     const snapshot = this.snapshot();
-    return { schema: "coin-dealer-private/v2", exportedAt: new Date().toISOString(),
+    return { schema: "coin-dealer-private/v3", exportedAt: new Date().toISOString(),
       settings: snapshot.settings, profile: snapshot.profile, coins: snapshot.coins, attachments: snapshot.attachments };
   }
 }

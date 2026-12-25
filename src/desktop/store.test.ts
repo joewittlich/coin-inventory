@@ -7,6 +7,7 @@ import path from "node:path";
 import { Store } from "./store";
 import { sample } from "../shared/test-fixtures";
 import { ContractDesk, ContractHarness, runDeskContract } from "../shared/desk-contract";
+import { defaultTicketLayout } from "../shared/ticket-layout";
 
 function desktopHarness(): ContractHarness {
   const folder = mkdtempSync(path.join(tmpdir(), "dealer-contract-"));
@@ -49,6 +50,9 @@ test("desktop backup verifies database and managed attachments and restores to a
     const fieldId = "custom-55555555-5555-4555-8555-555555555555";
     profile.customFields.push({ id: fieldId, label: "Collection", type: "text", visible: true, public: true, options: [] });
     profile.ticketTemplate = `Coin: {{name}} / {{${fieldId}}}`;
+    profile.ticketLayout = defaultTicketLayout();
+    profile.ticketLayout.graphics.push({ id: "graphic-11111111-1111-4111-8111-111111111111", name: "logo.png",
+      dataUrl: "data:image/png;base64,iVBORw0KGgo=" });
     store.saveProfile(profile);
     const coin = store.saveCoin(null, { ...sample(), customValues: { [fieldId]: "Cabinet A" } });
     const pdf = path.join(folder, "invoice.pdf");
@@ -70,6 +74,27 @@ test("desktop backup verifies database and managed attachments and restores to a
     } finally { restored.close(); }
     rmSync(store.attachmentPath(attachment.id));
     assert.throws(() => store.backup(folder), /missing/);
+  } finally { store.close(); rmSync(folder, { recursive: true, force: true }); }
+});
+
+test("desktop upgrades a version-two profile without changing its existing ticket", () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "dealer-v2-"));
+  let store = new Store(folder);
+  try {
+    const profile = store.profile(); profile.ticketTemplate = "Legacy {{name}}";
+    store.saveProfile(profile);
+    const coin = store.saveCoin(null, sample());
+    store.close();
+    const db = new DatabaseSync(path.join(folder, "dealer.sqlite"));
+    try {
+      delete profile.ticketLayout;
+      db.prepare("UPDATE profile SET data=? WHERE id=1").run(JSON.stringify(profile));
+      db.exec("PRAGMA user_version=2;");
+    } finally { db.close(); }
+    store = new Store(folder);
+    assert.equal(store.profile().ticketTemplate, "Legacy {{name}}");
+    assert.equal(store.profile().ticketLayout, null);
+    assert.equal(store.coin(coin.id).stockNumber, coin.stockNumber);
   } finally { store.close(); rmSync(folder, { recursive: true, force: true }); }
 });
 

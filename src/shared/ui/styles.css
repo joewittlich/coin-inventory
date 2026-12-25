@@ -75,6 +75,25 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: "Consolas", m
 .profile-actions { display: flex; gap: 10px; align-items: end; margin: 14px 0; }
 .profile-actions label { flex: 1; }
 #ticket-template { min-height: 150px; }
+.layout-workspace { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 20px; margin: 20px 0; }
+.layout-geometry { margin-top: 12px; }
+.ticket-previews { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; }
+.ticket-face { position: relative; flex: none; overflow: hidden; box-sizing: border-box; border: 0.5pt solid #222; background: white; color: black; }
+.ticket-safe-guide { position: absolute; border: 1px dashed #9ca89c; pointer-events: none; z-index: 100; }
+.ticket-item { position: absolute; overflow: hidden; }
+.ticket-item-text { width: 100%; height: 100%; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font-family: Arial, sans-serif; line-height: 1.15; }
+.ticket-item img { display: block; width: 100%; height: 100%; }
+#layout-canvas .ticket-item { cursor: move; touch-action: none; }
+#layout-canvas .ticket-item.selected { outline: 2px solid #33764a; outline-offset: -2px; }
+.ticket-resize-handle { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; background: #33764a; cursor: nwse-resize; }
+#ticket-print-root { position: fixed; left: -20000px; top: 0; }
+.ticket-print-page { display: flex; justify-content: center; align-items: center; background: white; }
+.ticket-print-document.letter .ticket-print-page { width: 8.5in; height: 11in; page: ticket-letter; }
+.ticket-print-document.a4 .ticket-print-page { width: 210mm; height: 297mm; page: ticket-a4; }
+.ticket-print-page.foldable .ticket-face:first-child { border-right: 0.5pt dashed #222; }
+.ticket-print-page.foldable .ticket-face + .ticket-face { border-left: 0; }
+@page ticket-letter { size: 8.5in 11in; margin: 0; }
+@page ticket-a4 { size: 210mm 297mm; margin: 0; }
 .path { overflow-wrap: anywhere; font-family: monospace; font-size: 12px; }
 dialog { border: 1px solid #d4d8cf; border-radius: 12px; padding: 28px; width: min(630px, 90vw); max-height: 90vh; overflow: auto; background: #fffefa; color: #263b30; }
 dialog h2 { font-size: 27px; }
@@ -84,6 +103,14 @@ dialog::backdrop { background: #14281c88; }
 [hidden] { display: none !important; }
 @media (max-width: 1150px) { aside { width: 200px; padding: 28px 18px; } main { margin-left: 200px; width: calc(100% - 200px); padding: 25px; } .editor-layout { grid-template-columns: 1fr; } .detail-side { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .stat { padding: 14px; } .stat strong { font-size: 21px; } }
 @media print { body { display: block; background: white; } aside, header, #demo-banner, #notification, #summary, #inventory-view, #settings-view, #profile-view, #coin-form, .detail-side .panel:not(:first-child), .detail-side .panel:first-child > :not(pre) { display: none !important; } main { margin: 0; padding: 0; width: auto; } #editor-view { display: block !important; } .editor-layout, .detail-side { display: block; } .panel { border: 0; padding: 0; } pre { background: white; border: 1px solid #aaa; width: 90mm; font-size: 10pt; } }
+@media print {
+  #ticket-print-root { display: none; }
+  body:not(.printing-visual) #flip-preview { display: block !important; }
+  body.printing-visual > :not(#ticket-print-root) { display: none !important; }
+  body.printing-visual #ticket-print-root { display: block; position: static; left: auto; top: auto; }
+  .ticket-print-page { break-after: page; page-break-after: always; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .ticket-print-page:last-child { break-after: auto; page-break-after: auto; }
+}
 
 .demo-banner {
   display: flex;

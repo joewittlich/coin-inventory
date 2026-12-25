@@ -1,6 +1,9 @@
 import { costOf, feeFor, listingPrice, validateCoin, validateSale, validateSettings } from "../domain";
 import { BUILTIN_FIELDS, profileFlip, ticketFields, validateCustomValues, validateProfile } from "../profile";
+import { GraphicValidationCache } from "../ticket-layout";
 import { Coin, CoinInput, CustomFieldType, DeskAPI, Profile, Result, SaleInput, Snapshot } from "../types";
+import { TicketDesigner } from "./ticket-designer";
+import { assertPrintReady, createPrintPages, ticketFace } from "./ticket-render";
 
 declare global { interface Window { desk: DeskAPI } }
 let state: Snapshot;
@@ -12,6 +15,8 @@ let dirty = false;
 let photoGeneration = 0;
 let profileDraft: Profile;
 let currentView: "inventory" | "editor" | "settings" | "profile" = "inventory";
+let designer: TicketDesigner;
+const graphicPreviewCache = new GraphicValidationCache();
 
 function el<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.querySelector<T>(`#${id}`);
@@ -249,10 +254,28 @@ function updateTicketEditor(): void {
   }));
   if ([...select.options].some(option => option.value === selectedField)) select.value = selectedField;
   try {
-    const profile = validateProfile(profileDraft, state.profile);
+    const profile = validateProfile(profileDraft, state.profile, graphicPreviewCache);
     el("ticket-preview").textContent = profileFlip(state.coins[0] ?? blankCoin(), profile);
   } catch (error) {
     el("ticket-preview").textContent = error instanceof Error ? error.message : String(error);
+  }
+  designer.render();
+}
+
+function renderFlipPreview(textId: string, visualId: string, coin: CoinInput & { stockNumber?: string }): void {
+  const layout = state.profile.ticketLayout;
+  const visual = el(visualId);
+  el(textId).textContent = profileFlip(coin, state.profile);
+  el(textId).hidden = Boolean(layout?.enabled);
+  visual.hidden = !layout?.enabled;
+  visual.replaceChildren();
+  if (!layout?.enabled) return;
+  const scale = Math.min(180 / layout.widthIn, 180 / layout.heightIn);
+  for (const side of layout.backEnabled ? ["front", "back"] as const : ["front"] as const) {
+    const wrapper = document.createElement("div");
+    const label = document.createElement("p"); label.textContent = side === "front" ? "Front" : "Back";
+    wrapper.append(label, ticketFace(state.profile, coin, layout, side, { pixelsPerInch: scale }));
+    visual.append(wrapper);
   }
 }
 function pricingText(coin: CoinInput): string {
@@ -263,11 +286,13 @@ function pricingText(coin: CoinInput): string {
 function preview(): void {
   try {
     const coin = coinValue();
-    el("flip-preview").textContent = profileFlip({ ...coin, stockNumber: selected?.stockNumber }, state.profile);
+    renderFlipPreview("flip-preview", "flip-visual-preview", { ...coin, stockNumber: selected?.stockNumber });
     el("pricing-preview").textContent = pricingText(coin);
   } catch (error) {
     el("pricing-preview").textContent = error instanceof Error ? error.message : String(error);
     el("flip-preview").textContent = "Complete required fields to preview the flip.";
+    el("flip-preview").hidden = false;
+    el("flip-visual-preview").hidden = true;
   }
 }
 function salePreview(): void {
@@ -366,7 +391,7 @@ async function edit(coin: Coin | null): Promise<void> {
   el("sell-btn").hidden = !coin || locked || coin.status === "Purchased";
   el("stock-label").textContent = coin?.stockNumber ?? "Number assigned on confirmed save";
   if (locked && coin) {
-    el("flip-preview").textContent = profileFlip(coin, state.profile);
+    renderFlipPreview("flip-preview", "flip-visual-preview", coin);
     el("pricing-preview").textContent = pricingText(coin);
   } else preview();
   show("editor");
@@ -407,6 +432,13 @@ function canLeave(): boolean {
   return !dirty || window.confirm(currentView === "profile" ? "Discard unsaved profile changes?" : "Discard unsaved coin changes?");
 }
 export function startRenderer(): void {
+designer = new TicketDesigner({
+  profile: () => profileDraft,
+  coin: () => state.coins[0] ?? blankCoin(),
+  changed: () => { dirty = true; },
+  error: message => notify(message, true),
+  run: action => { void run(action); }
+}, graphicPreviewCache);
 click("inventory-nav", () => { if (canLeave()) { dirty = false; show("inventory"); } });
 click("new-nav", () => { if (canLeave()) return edit(null); });
 click("add-btn", () => edit(null));
@@ -417,8 +449,8 @@ click("profile-nav", () => {
   profileDraft = structuredClone(state.profile);
   el<HTMLInputElement>("ticket-default").checked = profileDraft.ticketTemplate === null;
   el<HTMLTextAreaElement>("ticket-template").value = profileDraft.ticketTemplate ?? "{{name}}, {{title}}\n{{dateStruck}}\n{{mint}}\nOBV: {{obverse}}\nREV: {{reverse}}\n{{denomination}}\n{{catalogRef}}";
-  renderProfile();
   show("profile");
+  renderProfile();
 });
 click("settings-nav", () => {
   if (!canLeave()) return;
@@ -471,9 +503,23 @@ el("profile-form").addEventListener("submit", event => {
 });
 click("backup-btn", async () => { const folder = unwrap(await window.desk.backup()); if (folder) notify(state.platform === "webdemo" ? `Data copy downloaded: ${folder}` : `Verified backup saved: ${folder}`); });
 click("export-btn", async () => { const file = unwrap(await window.desk.exportInventory()); if (file) notify(`Private inventory exported: ${file}`); });
-click("print-flip", () => {
-  if (!selected || selected.status !== "Sold") coinValue();
-  window.print();
+click("print-flip", async () => {
+  const coin = selected?.status === "Sold" ? selected : { ...coinValue(), stockNumber: selected?.stockNumber };
+  const layout = state.profile.ticketLayout;
+  if (!layout?.enabled) { window.print(); return; }
+  const root = el("ticket-print-root");
+  root.replaceChildren(createPrintPages(state.profile, coin, layout));
+  const cleanup = () => {
+    window.removeEventListener("afterprint", cleanup);
+    document.body.classList.remove("printing-visual");
+    root.replaceChildren();
+  };
+  try {
+    await assertPrintReady(root);
+    document.body.classList.add("printing-visual");
+    window.addEventListener("afterprint", cleanup, { once: true });
+    window.print();
+  } catch (error) { cleanup(); throw error; }
 });
 el("search").addEventListener("input", renderInventory);
 el("status-filter").addEventListener("change", renderInventory);
@@ -485,7 +531,7 @@ el("coin-form").addEventListener("submit", event => {
   void run(() => {
     pendingCoin = coinValue();
     el("review-description").textContent = `${selected ? `Save changes to ${selected.stockNumber}?` : "Create one permanent stock record for this physical coin?"}\nStatus: ${pendingCoin.status} | Confidence: ${pendingCoin.confidence}\nSource: ${pendingCoin.source || "Not recorded"} | Lot: ${pendingCoin.auctionLot || "Not recorded"}\nPurchased: ${pendingCoin.acquiredDate} | Received: ${pendingCoin.receivedDate || "Not yet received"}`;
-    el("review-flip").textContent = profileFlip({ ...pendingCoin, stockNumber: selected?.stockNumber }, state.profile);
+    renderFlipPreview("review-flip", "review-visual", { ...pendingCoin, stockNumber: selected?.stockNumber });
     el("review-pricing").textContent = pricingText(pendingCoin);
     el<HTMLDialogElement>("review-dialog").showModal();
   });

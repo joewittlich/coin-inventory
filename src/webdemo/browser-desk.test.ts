@@ -50,9 +50,34 @@ test("webdemo upgrades a version-one document and persists the new profile", asy
   const migrated = await WebDesk.open(upgrade);
   assert.equal(migrated.coin(1).name, "Crispus");
   assert.equal(migrated.profile().ticketTemplate, null);
-  assert.equal((await storage.load())?.schemaVersion, 2);
+  assert.equal((await storage.load())?.schemaVersion, 3);
   assert.equal((await WebDesk.open(storage)).snapshot().coins.length, 1);
   const payload = migrated.exportPayload();
-  assert.equal(payload.schema, "coin-dealer-private/v2");
+  assert.equal(payload.schema, "coin-dealer-private/v3");
   assert.deepEqual(payload.profile, migrated.profile());
+});
+
+test("webdemo upgrades a version-two profile without changing its ticket", async () => {
+  const storage = new MemoryStorage();
+  const desk = await WebDesk.open(storage);
+  const profile = desk.profile(); profile.ticketTemplate = "Legacy {{name}}";
+  await desk.saveProfile(profile);
+  await desk.saveCoin(null, sample());
+  const document = await storage.load();
+  assert.ok(document);
+  delete document.profile.ticketLayout;
+  let legacy = true;
+  const upgrade: DeskStorage = {
+    load: async () => legacy ? { ...document, schemaVersion: 2 } : storage.load(),
+    save: async value => { await storage.save(value); legacy = false; },
+    putBlob: (name, blob) => storage.putBlob(name, blob),
+    getBlob: name => storage.getBlob(name),
+    deleteBlob: name => storage.deleteBlob(name),
+    clear: () => storage.clear()
+  };
+  const migrated = await WebDesk.open(upgrade);
+  assert.equal(migrated.profile().ticketTemplate, "Legacy {{name}}");
+  assert.equal(migrated.profile().ticketLayout, null);
+  assert.equal(migrated.coin(1).stockNumber, "CD-0001");
+  assert.equal((await storage.load())?.schemaVersion, 3);
 });

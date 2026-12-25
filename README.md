@@ -143,10 +143,25 @@ the public-field picker and **Insert field** button. Empty values appear as `?`;
 line breaks within a field are converted to spaces. A new coin's stock number
 appears as `?` until the coin is saved. The preview uses the newest
 coin when one exists. A changed template applies to previews and prints for all
-coins, including sold coins, without changing their saved records. Physical
-ticket size and font are not configurable yet.
+coins, including sold coins, without changing their saved records.
 
-Profiles and custom values are included in desktop backups and private exports.
+Optionally enable **Use a visual ticket layout** to design front and back faces.
+Add the current ticket text, custom text with public fields, or reusable imported
+PNG, JPEG or WebP graphics. Drag items and their corner handles, or use the
+position and size controls. Items can be reordered, and text has adjustable font
+size. Graphics are copied into the profile, not linked to the original files
+(2 MB each, 4 MB total). Review fixed text and images for private information.
+
+The suggested 1.75-inch square and safe inset are starting points, not a guarantee
+of fit: measure your own flip. Choose front-only, duplex (enable two-sided
+printing in the printer dialog), or foldable output. Select Letter or A4 paper,
+print at actual size, and test the printer's duplex flip edge and alignment.
+Print and measure a sample before cutting; printer margins and plastic pockets
+vary. The original text-only print behavior remains available when the visual
+layout is disabled.
+
+Profiles, custom values and embedded ticket graphics are included in desktop
+backups and private exports.
 Existing databases and demo data are upgraded automatically with the original
 profile and ticket as defaults. Back up your desktop data before upgrading:
 older versions of the app cannot open an upgraded database.
