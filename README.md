@@ -194,8 +194,7 @@ older versions of the app cannot open an upgraded database.
 - Optional dealer photos are explicitly stored locally, unlike transient photos
   used by the original AI accession desk.
 
-The dealer database is the authority for this app, rather than the cabinet's live
-Excel Control sheet. The distinct `CD-` prefix prevents confusion with cabinet IDs.
+The dealer database is the authority for this app.
 
 ## Local storage, backup and recovery
 
