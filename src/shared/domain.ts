@@ -188,7 +188,8 @@ export function priceForProfit(coin: CoinInput): number {
   if (cost === null) throw new Error("Enter all purchase costs to calculate pricing. Enter 0 for costs that do not apply.");
   const desired = cost + targetProfit(cost, coin.desiredProfitBps ?? 1000) +
     (coin.estimatedSaleCosts ?? 0) - (coin.estimatedShippingIncome ?? 0);
-  return grossForNet(desired, coin.feeBps, coin.fixedFee, coin.processingBps ?? 0, coin.buyerShipping ?? 0, coin.buyerTax ?? 0);
+  const gross = grossForNet(desired, coin.feeBps, coin.fixedFee, coin.processingBps ?? 0, coin.buyerShipping ?? 0, coin.buyerTax ?? 0);
+  return money(gross, "Suggested listing price");
 }
 
 export function costOf(coin: Pick<CoinInput, "purchasePrice" | "buyerPremium" | "shipping" | "tax">): number | null {
