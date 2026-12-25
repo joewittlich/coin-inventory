@@ -44,6 +44,7 @@ export class Store {
           CREATE TABLE IF NOT EXISTS sale_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT, coin_id INTEGER NOT NULL REFERENCES coins(id), data TEXT NOT NULL
           );
+          CREATE INDEX IF NOT EXISTS sale_events_coin_id_id ON sale_events(coin_id, id);
         `);
         this.db.prepare("INSERT OR IGNORE INTO settings(id,data) VALUES(1,?)").run(JSON.stringify(DEFAULT_SETTINGS));
         if (version === 0 || version === 1) {
