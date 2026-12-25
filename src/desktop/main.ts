@@ -32,6 +32,8 @@ function registerHandlers(): void {
   handle("desk:snapshot", () => store.snapshot());
   handle("desk:save-coin", (key, input) => store.saveCoin(key === null ? null : id(key), input));
   handle("desk:sell-coin", (key, input) => store.sellCoin(id(key), input));
+  handle("desk:correct-sale", (key, input, reason) => store.correctSale(id(key), input, reason));
+  handle("desk:return-sale", (key, input) => store.returnSale(id(key), input));
   handle("desk:settings", settings => store.saveSettings(settings));
   handle("desk:profile", profile => store.saveProfile(profile));
   handle("desk:add-attachment", async (key, kind) => {
@@ -76,7 +78,7 @@ function registerHandlers(): void {
         (attachmentRelative !== ".." && !attachmentRelative.startsWith(".." + path.sep) && !path.isAbsolute(attachmentRelative)))
       throw new Error("Export cannot overwrite the database or managed attachments.");
     const snapshot = store.snapshot();
-    writeFileSync(picked.filePath, JSON.stringify({ schema: "coin-dealer-private/v4", exportedAt: new Date().toISOString(),
+    writeFileSync(picked.filePath, JSON.stringify({ schema: "coin-dealer-private/v8", exportedAt: new Date().toISOString(),
       settings: snapshot.settings, profile: snapshot.profile, coins: snapshot.coins, attachments: snapshot.attachments }, null, 2));
     return picked.filePath;
   });

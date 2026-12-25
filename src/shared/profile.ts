@@ -9,7 +9,7 @@ export interface FieldDefinition {
   options?: readonly string[];
   required?: boolean;
   wide?: boolean;
-  group: "coin" | "purchase" | "pricing";
+  group: "coin" | "purchase" | "pricing" | "sale" | "return";
   hideable?: boolean;
   ticket?: boolean;
 }
@@ -29,25 +29,68 @@ export const BUILTIN_FIELDS: FieldDefinition[] = [
   { name: "weight", label: "Weight (g)", group: "coin", hideable: true, ticket: true },
   { name: "dieAxis", label: "Die axis (e.g. 6H)", group: "coin", hideable: true, ticket: true },
   { name: "catalogRef", label: "Primary catalog reference", group: "coin", hideable: true, ticket: true },
+  { name: "grade", label: "Grade / condition", group: "coin", hideable: true, ticket: true },
+  { name: "provenance", label: "Provenance", type: "textarea", group: "coin", hideable: true },
+  { name: "location", label: "Storage location", group: "coin", hideable: true },
   { name: "notes", label: "Private notes / alternatives / secondary references", type: "textarea", wide: true, group: "coin", hideable: true },
   { name: "source", label: "Auction house / purchase source", group: "purchase", hideable: true },
   { name: "auctionLot", label: "Auction lot / invoice reference", group: "purchase", hideable: true },
   { name: "acquiredDate", label: "Purchase date *", type: "date", required: true, group: "purchase" },
+  { name: "shippedDate", label: "Ship date", type: "date", group: "purchase", hideable: true },
+  { name: "carrier", label: "Carrier", group: "purchase", hideable: true },
+  { name: "trackingNumber", label: "Tracking number", group: "purchase", hideable: true },
   { name: "receivedDate", label: "Receipt date", type: "date", group: "purchase" },
-  { name: "status", label: "Inventory status", options: ["Purchased", "Received", "Listed"], group: "purchase" },
+  { name: "status", label: "Inventory status", options: ["Purchased", "Shipped", "Received", "Listed"], group: "purchase" },
   { name: "purchasePrice", label: "Hammer / purchase price", type: "money", group: "purchase" },
   { name: "buyerPremium", label: "Buyer premium (amount)", type: "money", group: "purchase" },
   { name: "shipping", label: "Purchase shipping", type: "money", group: "purchase" },
   { name: "tax", label: "Purchase tax", type: "money", group: "purchase" },
-  { name: "desiredNet", label: "Desired net proceeds", type: "money", group: "pricing" },
+  { name: "desiredProfitBps", label: "Desired return on cost (%)", type: "percent", group: "pricing" },
+  { name: "estimatedSaleCosts", label: "Estimated other selling costs", type: "money", group: "pricing" },
+  { name: "estimatedShippingIncome", label: "Estimated shipping income received", type: "money", group: "pricing" },
+  { name: "askingPrice", label: "Actual asking price", type: "money", group: "pricing", hideable: true },
+  { name: "listingVenue", label: "Listing venue", group: "pricing", hideable: true },
   { name: "platform", label: "Sale platform *", required: true, group: "pricing" },
   { name: "feeBps", label: "Platform fee (%)", type: "percent", group: "pricing" },
-  { name: "fixedFee", label: "Fixed platform fee", type: "money", group: "pricing" }
+  { name: "processingBps", label: "Payment processing fee (%)", type: "percent", group: "pricing" },
+  { name: "buyerShipping", label: "Buyer-paid shipping (fee basis)", type: "money", group: "pricing" },
+  { name: "buyerTax", label: "Buyer-paid tax (fee basis)", type: "money", group: "pricing" },
+  { name: "fixedFee", label: "Fixed platform fee", type: "money", group: "pricing" },
+  { name: "sale.soldDate", label: "Sale date *", type: "date", required: true, group: "sale" },
+  { name: "sale.grossPrice", label: "Actual gross price sold", type: "money", group: "sale" },
+  { name: "sale.platform", label: "Actual sale platform *", required: true, group: "sale" },
+  { name: "sale.feeBps", label: "Actual platform fee (%)", type: "percent", group: "sale" },
+  { name: "sale.processingBps", label: "Payment processing fee (%)", type: "percent", group: "sale" },
+  { name: "sale.fixedFee", label: "Fixed platform fee", type: "money", group: "sale" },
+  { name: "sale.buyerShipping", label: "Buyer-paid shipping (fee basis)", type: "money", group: "sale" },
+  { name: "sale.buyerTax", label: "Buyer-paid tax (fee basis)", type: "money", group: "sale" },
+  { name: "sale.actualFee", label: "Actual total fee (optional override)", type: "money", group: "sale" },
+  { name: "sale.shippingIncome", label: "Shipping income received by seller", type: "money", group: "sale" },
+  { name: "sale.otherCosts", label: "Other sale costs (shipping, etc.)", type: "money", group: "sale" },
+  { name: "sale.customerName", label: "Customer name (optional)", group: "sale", hideable: true },
+  { name: "sale.customerContact", label: "Contact / address (optional)", type: "textarea", group: "sale", hideable: true },
+  { name: "sale.notes", label: "Private sale notes", type: "textarea", wide: true, group: "sale", hideable: true },
+  { name: "sale.correctionReason", label: "Reason for correction", required: true, group: "sale" },
+  { name: "return.returnedDate", label: "Date coin returned", type: "date", required: true, group: "return" },
+  { name: "return.refund", label: "Refund paid by seller", type: "money", group: "return" },
+  { name: "return.feesRecovered", label: "Fees recovered", type: "money", group: "return" },
+  { name: "return.returnCosts", label: "Additional return costs", type: "money", group: "return" },
+  { name: "return.reason", label: "Reason", required: true, wide: true, group: "return" }
 ];
 
 export function defaultProfile(): Profile {
   return { builtins: BUILTIN_FIELDS.map(field => ({ id: field.name, label: field.label, visible: true })),
     customFields: [], ticketTemplate: null };
+}
+
+export function upgradeProfile(profile: Profile): Profile {
+  const builtins = profile.builtins.filter(field => field.id !== "desiredNet");
+  const known = new Set(builtins.map(field => field.id));
+  const added = BUILTIN_FIELDS.filter(field => ["grade", "provenance", "location", "shippedDate", "carrier", "trackingNumber",
+    "desiredProfitBps", "estimatedSaleCosts", "estimatedShippingIncome", "askingPrice", "listingVenue", "processingBps", "buyerShipping", "buyerTax"].includes(field.name) || field.group === "sale" || field.group === "return")
+    .filter(field => !known.has(field.name))
+    .map(field => ({ id: field.name, label: field.label, visible: true }));
+  return validateProfile({ ...profile, builtins: [...builtins, ...added] });
 }
 
 function object(value: unknown): Record<string, unknown> {

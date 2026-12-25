@@ -29,7 +29,8 @@ test("stock lifecycle rules reject create-as-Sold, edit-when-Sold, edit-to-Sold 
   assert.throws(() => assertSellable({ sale: null, status: "Sold" }), /already/);
   const sold = buildSale({ ...saleInput() });
   assert.throws(() => assertSellable({ sale: sold, status: "Received" }), /already/);
-  assert.doesNotThrow(() => assertSellable({ sale: null, status: "Received" }));
+  assert.throws(() => assertSellable({ sale: null, status: "Received" }), /purchase costs/);
+  assert.doesNotThrow(() => assertSellable({ ...sample(), sale: null, status: "Received" }));
 });
 
 function saleInput(): SaleInput {
@@ -40,8 +41,8 @@ test("sale computation and date rule", () => {
   const sale = buildSale(saleInput());
   assert.equal(sale.fee, 2530);
   assert.equal(sale.net, 16970);
-  assert.throws(() => assertSaleDateAfterReceipt({ receivedDate: "2026-12-10" }, { soldDate: "2026-12-09" }), /precede/);
-  assert.doesNotThrow(() => assertSaleDateAfterReceipt({ receivedDate: "2026-12-10" }, { soldDate: "2026-12-10" }));
+  assert.throws(() => assertSaleDateAfterReceipt({ receivedDate: "2026-12-10", saleHistory: [] }, { soldDate: "2026-12-09" }), /precede/);
+  assert.doesNotThrow(() => assertSaleDateAfterReceipt({ receivedDate: "2026-12-10", saleHistory: [] }, { soldDate: "2026-12-10" }));
 });
 
 test("currency may change only while the desk has no stock", () => {

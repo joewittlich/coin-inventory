@@ -45,6 +45,8 @@ function buildApi(desk: WebDesk): DeskAPI {
     snapshot: () => toResult(async () => desk.snapshot()),
     saveCoin: (id, input) => toResult(() => desk.saveCoin(id, input)),
     sellCoin: (id, input) => toResult(() => desk.sellCoin(id, input)),
+    correctSale: (id, input, reason) => toResult(() => desk.correctSale(id, input, reason)),
+    returnSale: (id, input) => toResult(() => desk.returnSale(id, input)),
     saveSettings: settings => toResult(() => desk.saveSettings(settings)),
     saveProfile: profile => toResult(() => desk.saveProfile(profile)),
     addAttachment: (id, kind) => toResult(async () => {

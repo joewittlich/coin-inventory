@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { costOf, feeFor, flipFor, listingPrice, validateCoin, validateSettings } from "./domain";
+import { costOf, feeFor, flipFor, listingPrice, priceForProfit, targetProfit, validateCoin, validateSettings } from "./domain";
 import { sample } from "./test-fixtures";
 import { defaultProfile, profileFlip, validateProfile } from "./profile";
 import { defaultTicketLayout, GraphicValidationCache, validateTicketLayout } from "./ticket-layout";
@@ -43,6 +43,21 @@ test("listing price is the first qualifying cent even when separately rounded fe
 
 test("purchase cost includes all acquisition components", () => {
   assert.equal(costOf(sample()), 12800);
+  assert.equal(costOf({ ...sample(), shipping: undefined }), null);
+  assert.throws(() => priceForProfit({ ...sample(), shipping: undefined }), /purchase costs/);
+});
+
+test("return on cost includes estimated selling expenses and shipping income", () => {
+  const coin = { ...sample(), purchasePrice: 10000, buyerPremium: 0, shipping: 0, tax: 0,
+    desiredProfitBps: 1000, estimatedSaleCosts: 500, estimatedShippingIncome: 300, feeBps: 400,
+    processingBps: 290, buyerShipping: 499, buyerTax: 85, fixedFee: 30 };
+  const price = priceForProfit(coin);
+  const profit = (gross: number) => gross + 300 - feeFor(gross, 400, 30, 290, 499, 85) - 500 - 10000;
+  assert.equal(targetProfit(10000, 1000), 1000);
+  assert.ok(profit(price) >= 1000);
+  for (let gross = 0; gross < price; gross++) assert.ok(profit(gross) < 1000);
+  assert.equal(targetProfit(101, 1000), 11);
+  assert.equal(priceForProfit({ ...coin, estimatedShippingIncome: 20000 }), 0);
 });
 
 test("public flip has eight lines, Republican exception has nine, and private data stays out", () => {
@@ -74,6 +89,10 @@ test("custom tickets preserve lines and reject private or unknown fields", () =>
   const changed = structuredClone(profile);
   changed.builtins.find(field => field.id === "title")!.visible = false;
   assert.throws(() => validateProfile(changed), /cannot be hidden/);
+  const hiddenRefund = structuredClone(profile);
+  hiddenRefund.builtins.find(field => field.id === "return.refund")!.visible = false;
+  assert.throws(() => validateProfile(hiddenRefund), /cannot be hidden/);
+  assert.throws(() => validateProfile({ ...profile, ticketTemplate: "{{sale.customerName}}" }), /private/);
 });
 
 test("visual layouts validate geometry, graphics, public fields, and print mode", () => {

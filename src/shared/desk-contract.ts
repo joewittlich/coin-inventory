@@ -14,6 +14,8 @@ export interface ContractDesk {
   snapshot(): Snapshot | Promise<Snapshot>;
   saveCoin(id: number | null, input: unknown): Coin | Promise<Coin>;
   sellCoin(id: number, input: unknown): Coin | Promise<Coin>;
+  correctSale(id: number, input: unknown, reason: string): Coin | Promise<Coin>;
+  returnSale(id: number, input: unknown): Coin | Promise<Coin>;
   saveSettings(value: unknown): Settings | Promise<Settings>;
   saveProfile(value: unknown): Profile | Promise<Profile>;
   addAttachment(coinId: number, kind: AttachmentKind, filename: string, bytes: Uint8Array): Attachment | Promise<Attachment>;
@@ -118,6 +120,74 @@ export function runDeskContract(label: string, create: () => Promise<ContractHar
       assert.equal(sold.sale?.net, 884);
       harness = await harness.reopen();
       assert.deepEqual(await harness.desk.coin(coin.id), sold);
+    } finally { await harness.cleanup(); }
+  });
+
+  t("condition, provenance and location survive profile changes and reopening", async () => {
+    let harness = await create();
+    try {
+      const desk = harness.desk;
+      const coin = await desk.saveCoin(null, { ...sample(), grade: "Fine", provenance: "Old cabinet", location: "Tray B" });
+      const profile = (await desk.snapshot()).profile;
+      const location = profile.builtins.find(field => field.id === "location");
+      assert.ok(location);
+      location.label = "Drawer";
+      location.visible = false;
+      await desk.saveProfile(profile);
+      await desk.saveCoin(coin.id, { ...coin, name: "Updated" });
+      harness = await harness.reopen();
+      const stored = await harness.desk.coin(coin.id);
+      assert.equal(stored.grade, "Fine");
+      assert.equal(stored.provenance, "Old cabinet");
+      assert.equal(stored.location, "Tray B");
+      assert.equal((await harness.desk.snapshot()).profile.builtins.find(field => field.id === "location")?.label, "Drawer");
+    } finally { await harness.cleanup(); }
+  });
+
+  t("sale corrections and full customer returns retain an auditable history", async () => {
+    let harness = await create();
+    try {
+      const desk = harness.desk;
+      const coin = await desk.saveCoin(null, sample());
+      const sold = await desk.sellCoin(coin.id, SALE);
+      await expectError(() => desk.correctSale(coin.id, SALE, ""), /reason/);
+      const corrected = await desk.correctSale(coin.id, { ...SALE, actualFee: 1500, shippingIncome: 1000 }, "Settlement");
+      assert.equal(corrected.sale?.net, 19000);
+      assert.equal(corrected.saleHistory.length, 1);
+      const first = corrected.saleHistory[0];
+      assert.equal(first?.kind, "correction");
+      if (first?.kind === "correction") assert.deepEqual(first.previous, sold.sale);
+      await expectError(() => desk.returnSale(coin.id, { returnedDate: "2026-12-14", refund: 21000,
+        feesRecovered: 500, returnCosts: 200, reason: "Returned" }), /precede/);
+      const returned = await desk.returnSale(coin.id, { returnedDate: "2026-12-20", refund: 21000,
+        feesRecovered: 500, returnCosts: 200, reason: "Returned" });
+      assert.equal(returned.status, "Received");
+      assert.equal(returned.receivedDate, coin.receivedDate);
+      assert.equal(returned.sale, null);
+      assert.equal(returned.saleHistory.length, 2);
+      await expectError(() => desk.saveCoin(coin.id, { ...returned, receivedDate: "2026-12-19" }), /original receipt/);
+      await expectError(() => desk.returnSale(coin.id, {}), /No completed sale/);
+      await expectError(() => desk.sellCoin(coin.id, SALE), /return date/);
+      const resold = await desk.sellCoin(coin.id, { ...SALE, soldDate: "2026-12-21" });
+      assert.equal(resold.saleHistory.length, 2);
+      await expectError(() => desk.correctSale(coin.id, SALE, "Wrong date"), /return date/);
+      harness = await harness.reopen();
+      assert.deepEqual(await harness.desk.coin(coin.id), resold);
+    } finally { await harness.cleanup(); }
+  });
+
+  t("unknown purchase costs persist and prevent sale until explicitly entered", async () => {
+    let harness = await create();
+    try {
+      const { purchasePrice, ...incomplete } = sample();
+      await expectError(() => harness.desk.saveCoin(null, { ...sample(), status: "Purchased" }), /receipt date/);
+      const coin = await harness.desk.saveCoin(null, incomplete);
+      await expectError(() => harness.desk.sellCoin(coin.id, SALE), /purchase costs/);
+      harness = await harness.reopen();
+      assert.equal((await harness.desk.coin(coin.id)).purchasePrice, undefined);
+      const completed = await harness.desk.saveCoin(coin.id, { ...coin, purchasePrice: 0 });
+      assert.equal(completed.purchasePrice, 0);
+      assert.ok((await harness.desk.sellCoin(coin.id, SALE)).sale);
     } finally { await harness.cleanup(); }
   });
 

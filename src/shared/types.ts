@@ -1,6 +1,6 @@
 export const SERIES = ["roman", "greek", "byzantine", "medieval", "judaean", "misc", "modern"] as const;
 export type Series = typeof SERIES[number];
-export type StockStatus = "Purchased" | "Received" | "Listed" | "Sold";
+export type StockStatus = "Purchased" | "Shipped" | "Received" | "Listed" | "Sold";
 export interface Settings {
   currency: string;
   platform: string;
@@ -22,18 +22,29 @@ export interface CoinInput {
   dieAxis: string;
   denomination: string;
   catalogRef: string;
+  grade?: string;
+  provenance?: string;
+  location?: string;
   confidence: "High" | "Medium" | "Low" | "?";
   notes: string;
   source: string;
   auctionLot: string;
   acquiredDate: string;
   receivedDate: string;
+  shippedDate?: string;
+  carrier?: string;
+  trackingNumber?: string;
   status: StockStatus;
-  purchasePrice: number;
-  buyerPremium: number;
-  shipping: number;
-  tax: number;
+  purchasePrice?: number;
+  buyerPremium?: number;
+  shipping?: number;
+  tax?: number;
   desiredNet: number;
+  desiredProfitBps?: number;
+  estimatedSaleCosts?: number;
+  estimatedShippingIncome?: number;
+  askingPrice?: number;
+  listingVenue?: string;
   platform: string;
   feeBps: number;
   fixedFee: number;
@@ -99,6 +110,8 @@ export interface SaleInput {
   processingBps?: number;
   buyerShipping?: number;
   buyerTax?: number;
+  actualFee?: number;
+  shippingIncome?: number;
   platform: string;
   customerName: string;
   customerContact: string;
@@ -108,12 +121,23 @@ export interface Sale extends SaleInput {
   fee: number;
   net: number;
 }
+export interface ReturnInput {
+  returnedDate: string;
+  refund: number;
+  feesRecovered: number;
+  returnCosts: number;
+  reason: string;
+}
+export type SaleEvent =
+  | { kind: "correction"; recordedAt: string; reason: string; previous: Sale }
+  | { kind: "return"; recordedAt: string; sale: Sale; details: ReturnInput };
 export interface Coin extends CoinInput {
   id: number;
   stockNumber: string;
   createdAt: string;
   updatedAt: string;
   sale: Sale | null;
+  saleHistory: SaleEvent[];
 }
 export type AttachmentKind = "obverse" | "reverse" | "invoice" | "other";
 export const ATTACHMENT_KINDS: readonly AttachmentKind[] = ["obverse", "reverse", "invoice", "other"];
@@ -139,11 +163,12 @@ export interface CoinRecord {
   stockNumber: string;
   data: CoinInput;
   sale: Sale | null;
+  saleHistory?: SaleEvent[];
   createdAt: string;
   updatedAt: string;
 }
 export interface DeskDocument {
-  schemaVersion: 4;
+  schemaVersion: 8;
   settings: Settings;
   profile: Profile;
   coins: CoinRecord[];
@@ -153,12 +178,14 @@ export interface DeskDocument {
 }
 export type LegacyDeskDocument =
   | (Omit<DeskDocument, "schemaVersion" | "profile"> & { schemaVersion: 1 })
-  | (Omit<DeskDocument, "schemaVersion"> & { schemaVersion: 2 | 3 });
+  | (Omit<DeskDocument, "schemaVersion"> & { schemaVersion: 2 | 3 | 4 | 5 | 6 | 7 });
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export interface DeskAPI {
   snapshot(): Promise<Result<Snapshot>>;
   saveCoin(id: number | null, input: CoinInput): Promise<Result<Coin>>;
   sellCoin(id: number, input: SaleInput): Promise<Result<Coin>>;
+  correctSale(id: number, input: SaleInput, reason: string): Promise<Result<Coin>>;
+  returnSale(id: number, input: ReturnInput): Promise<Result<Coin>>;
   saveSettings(settings: Settings): Promise<Result<Settings>>;
   saveProfile(profile: Profile): Promise<Result<Profile>>;
   addAttachment(id: number, kind: AttachmentKind): Promise<Result<boolean>>;

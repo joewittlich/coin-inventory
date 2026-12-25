@@ -1,12 +1,5 @@
-# Release flow:
-# - Bump package.json to X.Y.Z and tag that commit with vX.Y.Z. Tagging the
-#   feature-branch commit works with merge commits; with squash merges tag the
-#   merge commit on main after merging (tag push releases if the commit is on main).
-# - Pushing to main releases the highest v* tag merged to main, if no release
-#   exists for it yet. A v* tag pushed on an unmerged branch is ignored until its
-#   commit is merged to main, then releases on the merge.
-# - workflow_dispatch builds the installer and uploads it as an artifact without
-#   creating a release.
+# Release Please creates version PRs and draft releases. The installer job runs
+# here, rather than relying on a bot-created tag to trigger another workflow.
 name: Release
 
 on:
@@ -14,6 +7,11 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      draft_tag:
+        description: Existing draft release tag to rebuild and upload (leave blank for artifact only)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -28,14 +26,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
+      contents: write
+      pull-requests: write
+      issues: write
     outputs:
       tag: ${{ steps.find.outputs.tag }}
+      existing: ${{ steps.find.outputs.existing }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           fetch-tags: true
+      - name: Prepare semantic release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: release_please
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
       - name: Find v* tag ready to release
         id: find
         shell: bash
@@ -44,11 +52,27 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          CREATED_TAG: ${{ steps.release_please.outputs.tag_name }}
+          RELEASE_CREATED: ${{ steps.release_please.outputs.release_created }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
         run: |
           set -euo pipefail
           tag=""
+          existing="false"
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "Manual dispatch: building the installer without creating a release."
+            if [ -n "$DRAFT_TAG" ]; then
+              [[ "$DRAFT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release tag."; exit 1; }
+              git fetch origin +refs/heads/main:refs/remotes/origin/main --tags
+              git merge-base --is-ancestor "$(git rev-parse "${DRAFT_TAG}^{commit}")" origin/main
+              [ "$(gh release view "$DRAFT_TAG" --json isDraft --jq .isDraft)" = "true" ] || { echo "Release must be a draft."; exit 1; }
+              tag="$DRAFT_TAG"
+              existing="true"
+            else
+              echo "Manual dispatch: building the installer without creating a release."
+            fi
+          elif [ "$RELEASE_CREATED" = "true" ]; then
+            tag="$CREATED_TAG"
+            existing="true"
           elif [ "$REF_TYPE" = "tag" ]; then
             git fetch origin +refs/heads/main:refs/remotes/origin/main --no-tags
             commit=$(git rev-parse "${REF_NAME}^{commit}")
@@ -67,11 +91,12 @@ jobs:
               echo "No v* tag merged to main; nothing to release."
             fi
           fi
-          if [ -n "$tag" ] && gh release view "$tag" >/dev/null 2>&1; then
+          if [ -n "$tag" ] && [ "$existing" = "false" ] && gh release view "$tag" >/dev/null 2>&1; then
             echo "A release for $tag already exists; nothing to do."
             tag=""
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "existing=$existing" >> "$GITHUB_OUTPUT"
           if [ -n "$tag" ]; then echo "Selected release tag: $tag"; else echo "No release will be created."; fi
 
   release:
@@ -133,8 +158,20 @@ jobs:
             release/*.exe.blockmap
             release/SHA256SUMS.txt
           if-no-files-found: error
-      - name: Create draft GitHub release
-        if: needs.detect.outputs.tag != ''
+      - name: Upload to draft GitHub release
+        if: needs.detect.outputs.tag != '' && needs.detect.outputs.existing == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.detect.outputs.tag }}
+        run: |
+          $assets = @("release/SHA256SUMS.txt")
+          $assets += Get-ChildItem release -Filter *.exe -File | ForEach-Object { $_.FullName }
+          $assets += Get-ChildItem release -Filter *.blockmap -File | ForEach-Object { $_.FullName }
+          gh release upload $env:TAG @assets --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Uploading release assets failed." }
+      - name: Create draft GitHub release for manual tag
+        if: needs.detect.outputs.tag != '' && needs.detect.outputs.existing != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -29,7 +29,7 @@
     <header><div><p class="eyebrow">DEALER WORKSPACE</p><h2 id="page-title">Inventory</h2></div><div class="header-actions"><button id="backup-btn">Back up</button><button id="export-btn">Private export</button></div></header>
     <section id="summary" class="summary" aria-label="Inventory totals"></section>
     <section id="inventory-view">
-      <div class="toolbar"><input id="search" type="search" placeholder="Search stock, attribution, auction or catalog..." aria-label="Search inventory"><select id="status-filter" aria-label="Filter by status"><option value="">All statuses</option><option>Purchased</option><option>Received</option><option>Listed</option><option>Sold</option></select><button id="add-btn" class="primary">+ Add coin</button></div>
+      <div class="toolbar"><input id="search" type="search" placeholder="Search stock, attribution, auction or catalog..." aria-label="Search inventory"><select id="status-filter" aria-label="Filter by status"><option value="">All statuses</option><option>Purchased</option><option>Shipped</option><option>Received</option><option>Listed</option><option>Sold</option></select><button id="add-btn" class="primary">+ Add coin</button></div>
       <div class="table-wrap"><table><thead><tr><th>Stock / coin</th><th>Status</th><th>All-in cost</th><th>Suggested listing</th><th>Target / realized profit</th></tr></thead><tbody id="inventory-rows"></tbody></table></div>
       <p id="empty" class="empty" hidden>Your next coin starts here. Add an auction purchase, then record its receipt and sale.</p>
     </section>
@@ -37,12 +37,12 @@
       <div class="editor-layout"><form id="coin-form">
         <div class="section-heading"><h3>Coin record</h3><span id="stock-label" class="badge">Number assigned on confirmed save</span></div>
         <div id="coin-fields" class="fields"></div>
-        <h3>Purchase &amp; receipt</h3><div id="purchase-fields" class="fields"></div>
-        <h3>Sale target</h3><p class="muted">Enter what you want to receive after platform fees. Buyer-paid shipping and tax affect processing fees, not proceeds. These estimates are saved with this coin.</p>
+        <h3>Purchase &amp; receipt</h3><p class="muted">Leave unknown costs blank; enter 0 when a cost does not apply. Complete all purchase costs before recording a sale.</p><div id="purchase-fields" class="fields"></div>
+        <h3>Sale target</h3><p class="muted">Enter your desired percentage return on all-in purchase cost. Include expected selling expenses and any buyer-paid shipping you will receive.</p>
         <label>Apply platform preset<select id="coin-platform-preset"><option value="">Choose a preset</option><option value="whatnot">Whatnot - U.S. coins, standard tier</option></select></label>
         <div id="pricing-fields" class="fields"></div>
         <div id="pricing-preview" class="pricing-card" aria-live="polite"></div>
-        <div class="form-actions"><button type="button" id="cancel-edit">Back to inventory</button><button type="submit" id="save-coin" class="primary">Review &amp; save</button><button type="button" id="sell-btn" class="accent" hidden>Record sale</button></div>
+        <div class="form-actions"><button type="button" id="cancel-edit">Back to inventory</button><button type="button" id="ship-btn" hidden>Mark shipped</button><button type="button" id="receive-btn" hidden>Mark received</button><button type="submit" id="save-coin" class="primary">Review &amp; save</button><button type="button" id="sell-btn" class="accent" hidden>Record sale</button></div>
       </form>
       <div class="detail-side">
         <section class="panel"><h3>Public flip preview</h3><p class="muted">Only public fields are available. Review values and fixed text before printing.</p><pre id="flip-preview"></pre><div id="flip-visual-preview" class="ticket-previews" hidden></div><button id="print-flip" type="button">Print flip</button></section>
@@ -110,8 +110,9 @@
     </section>
   </main>
   <dialog id="review-dialog"><h2>Confirm coin record</h2><p id="review-description"></p><pre id="review-flip"></pre><div id="review-visual" class="ticket-previews" hidden></div><div id="review-pricing"></div><p class="muted">Confirm attribution yourself. Saving does not certify identification. A new stock number is permanent and never reused.</p><div class="form-actions"><button id="review-cancel">Keep editing</button><button id="review-confirm" class="primary">Confirm &amp; save</button></div></dialog>
-  <dialog id="sale-dialog"><h2>Record completed sale</h2><p class="muted">Review carefully: completed sales are locked. Price is the item price before fees. Buyer-paid shipping and tax are used only to calculate processing fees. One sale represents one coin; bundled orders may require manual fee allocation.</p><form id="sale-form"><label>Apply platform preset<select id="sale-platform-preset"><option value="">Choose a preset</option><option value="whatnot">Whatnot - U.S. coins, standard tier</option></select></label><div id="sale-fields" class="fields"></div><div id="sale-preview" class="pricing-card" aria-live="polite"></div><div class="form-actions"><button type="button" id="sale-cancel">Cancel</button><button type="submit" class="primary">Review sale</button></div></form></dialog>
+  <dialog id="sale-dialog"><h2 id="sale-title">Record completed sale</h2><p class="muted">Price is the item price before fees. Buyer-paid shipping and tax are the processing fee basis; enter separately any shipping income you receive. One sale represents one coin; bundled orders may require manual fee allocation.</p><form id="sale-form"><label>Apply platform preset<select id="sale-platform-preset"><option value="">Choose a preset</option><option value="whatnot">Whatnot - U.S. coins, standard tier</option></select></label><div id="sale-fields" class="fields"></div><div id="sale-preview" class="pricing-card" aria-live="polite"></div><div class="form-actions"><button type="button" id="sale-cancel">Cancel</button><button type="submit" class="primary">Review sale</button></div></form></dialog>
   <dialog id="sale-confirm-dialog"><h2>Confirm completed sale</h2><p id="sale-confirm-description"></p><div class="form-actions"><button id="sale-confirm-cancel">Keep editing</button><button id="sale-confirm-save" class="primary">Confirm sale</button></div></dialog>
+  <dialog id="return-dialog"><h2>Record full customer return</h2><p class="muted">Record amounts paid or recovered by you. The coin returns to stock; the original sale remains in its history.</p><form id="return-form"><div id="return-fields" class="fields"></div><div class="form-actions"><button type="button" id="return-cancel">Cancel</button><button type="submit" class="primary">Review return</button></div></form></dialog>
   <div id="ticket-print-root" aria-hidden="true"></div>
   <script src="renderer.js"></script>
 </body>
