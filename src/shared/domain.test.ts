@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { costOf, feeFor, flipFor, listingPrice, validateCoin, validateSettings } from "./domain";
 import { sample } from "./test-fixtures";
 import { defaultProfile, profileFlip, validateProfile } from "./profile";
+import { defaultTicketLayout } from "./ticket-layout";
 
 test("listing price reaches net target and no lower cent does, including boundary rounding", () => {
   for (const target of [0, 1, 99, 100, 18000, 100_000_000_000]) {
@@ -52,6 +53,41 @@ test("custom tickets preserve lines and reject private or unknown fields", () =>
   const changed = structuredClone(profile);
   changed.builtins.find(field => field.id === "title")!.visible = false;
   assert.throws(() => validateProfile(changed), /cannot be hidden/);
+});
+
+test("visual layouts validate geometry, graphics, public fields, and print mode", () => {
+  const profile = defaultProfile();
+  const layout = defaultTicketLayout();
+  const graphicId = "graphic-11111111-1111-4111-8111-111111111111";
+  layout.graphics.push({ id: graphicId, name: "logo.png", dataUrl: "data:image/png;base64,iVBORw0KGgo=" });
+  layout.backEnabled = true;
+  layout.mode = "duplex";
+  layout.back.push({ id: "item-22222222-2222-4222-8222-222222222222", type: "image", graphicId, fit: "cover",
+    x: 0, y: 0, width: 1, height: 1 });
+  profile.ticketLayout = layout;
+  assert.deepEqual(validateProfile(profile).ticketLayout, layout);
+  const outside = structuredClone(profile);
+  outside.ticketLayout!.front[0]!.x = 0.9;
+  assert.throws(() => validateProfile(outside), /fit inside/);
+  const privateText = structuredClone(profile);
+  privateText.ticketLayout!.front.push({ id: "item-33333333-3333-4333-8333-333333333333", type: "text",
+    text: "{{notes}}", fontSize: 8, x: 0, y: 0, width: 0.5, height: 0.5 });
+  assert.throws(() => validateProfile(privateText), /private/);
+  const missing = structuredClone(profile);
+  missing.ticketLayout!.graphics = [];
+  assert.throws(() => validateProfile(missing), /missing/);
+  const malformed = structuredClone(profile);
+  malformed.ticketLayout!.graphics[0]!.dataUrl = "data:image/png;base64,bm90IGFuIGltYWdl";
+  assert.throws(() => validateProfile(malformed), /contents/);
+  const oversized = structuredClone(profile);
+  oversized.ticketLayout!.graphics[0]!.dataUrl = `data:image/png;base64,${"A".repeat(3_000_000)}`;
+  assert.throws(() => validateProfile(oversized), /2 MB/);
+  const dimensions = structuredClone(profile);
+  dimensions.ticketLayout!.widthIn = 2.01;
+  assert.throws(() => validateProfile(dimensions), /Ticket width/);
+  const mode = structuredClone(profile);
+  mode.ticketLayout!.backEnabled = false;
+  assert.throws(() => validateProfile(mode), /Enable the back/);
 });
 
 test("validation rejects bad dates, unknown ranks, unsupported currencies and invalid money", () => {

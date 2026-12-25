@@ -69,7 +69,7 @@ const path = require("node:path");
     await page.locator("#export-btn").click();
     await page.waitForFunction(() => document.querySelector("#notification").textContent.includes("Private inventory exported"));
     const exported = JSON.parse(readFileSync(exportFile, "utf8"));
-    assert.equal(exported.schema, "coin-dealer-private/v2");
+    assert.equal(exported.schema, "coin-dealer-private/v3");
     assert.equal(exported.coins[0].customValues[customId], "Cabinet A");
     assert.equal(exported.profile.customFields[0].label, "Collection");
     await page.locator("#profile-nav").click();

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Attachment, AttachmentKind, Coin, Platform, Profile, Settings, Snapshot } from "./types";
 import { profileFlip } from "./profile";
 import { sample } from "./test-fixtures";
+import { defaultTicketLayout } from "./ticket-layout";
 
 // Parameterised behavioural contract for a desk backend. The desktop SQLite
 // Store and the webdemo WebDesk must both pass this same suite so behaviour
@@ -150,6 +151,27 @@ export function runDeskContract(label: string, create: () => Promise<ContractHar
       const snapshot = await harness.desk.snapshot();
       assert.deepEqual(snapshot.profile, changed);
       assert.deepEqual(snapshot.coins[0], sold);
+    } finally { await harness.cleanup(); }
+  });
+
+  t("visual ticket and embedded graphic persist without modifying sold coins", async () => {
+    let harness = await create();
+    try {
+      const desk = harness.desk;
+      const coin = await desk.saveCoin(null, sample());
+      const sold = await desk.sellCoin(coin.id, SALE);
+      const profile = (await desk.snapshot()).profile;
+      const layout = defaultTicketLayout();
+      layout.graphics.push({ id: "graphic-11111111-1111-4111-8111-111111111111", name: "logo.png",
+        dataUrl: "data:image/png;base64,iVBORw0KGgo=" });
+      layout.backEnabled = true; layout.mode = "foldable";
+      layout.back.push({ id: "item-22222222-2222-4222-8222-222222222222", type: "image",
+        graphicId: layout.graphics[0]!.id, fit: "contain", x: 0, y: 0, width: 1, height: 1 });
+      profile.ticketLayout = layout;
+      await desk.saveProfile(profile);
+      harness = await harness.reopen();
+      assert.deepEqual((await harness.desk.snapshot()).profile.ticketLayout, layout);
+      assert.deepEqual(await harness.desk.coin(coin.id), sold);
     } finally { await harness.cleanup(); }
   });
 

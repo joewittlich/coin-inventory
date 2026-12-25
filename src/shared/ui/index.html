@@ -42,7 +42,7 @@
         <div class="form-actions"><button type="button" id="cancel-edit">Back to inventory</button><button type="submit" id="save-coin" class="primary">Review &amp; save</button><button type="button" id="sell-btn" class="accent" hidden>Record sale</button></div>
       </form>
       <div class="detail-side">
-        <section class="panel"><h3>Public flip preview</h3><p class="muted">Only public fields are available. Review values and fixed text before printing.</p><pre id="flip-preview"></pre><button id="print-flip" type="button">Print flip</button></section>
+        <section class="panel"><h3>Public flip preview</h3><p class="muted">Only public fields are available. Review values and fixed text before printing.</p><pre id="flip-preview"></pre><div id="flip-visual-preview" class="ticket-previews" hidden></div><button id="print-flip" type="button">Print flip</button></section>
         <section class="panel"><h3>Photos &amp; invoice</h3><p class="muted" id="attachment-help">Save the coin before adding files. Photos are optional.</p><div id="attachment-actions"><button data-kind="obverse">+ Obverse</button><button data-kind="reverse">+ Reverse</button><button data-kind="invoice">+ Invoice</button><button data-kind="other">+ Other</button></div><div id="attachments"></div></section>
         <section id="sale-detail" class="panel" hidden></section>
       </div></div>
@@ -63,6 +63,40 @@
         <div class="profile-actions"><label>Public field <select id="ticket-field"></select></label><button id="ticket-insert" type="button">Insert field</button></div>
         <p class="muted">Blank field values appear as ?. Line breaks inside a field become spaces.</p>
         <pre id="ticket-preview" aria-live="polite"></pre>
+        <h3>Visual ticket layout</h3>
+        <label class="check"><input id="layout-enable" type="checkbox"> Use a visual ticket layout</label>
+        <div id="layout-controls" hidden>
+          <p class="muted">Measure your flip pocket. Set your printer to actual size and print a test. Duplex alignment and flip-edge settings depend on your printer.</p>
+          <div class="fields">
+            <label>Face width (inches)<input id="layout-width" type="number" min="0.5" max="2" step="0.01"></label>
+            <label>Face height (inches)<input id="layout-height" type="number" min="0.5" max="2" step="0.01"></label>
+            <label>Text-safe inset (inches)<input id="layout-safe" type="number" min="0" max="0.66" step="0.005"></label>
+            <label>Paper size<select id="layout-paper"><option value="letter">US Letter</option><option value="a4">A4</option></select></label>
+            <label>Print mode<select id="layout-mode"><option value="single">Front only</option><option value="duplex">Duplex: two pages</option><option value="foldable">Foldable: side by side</option></select></label>
+            <label class="check"><input id="layout-back-enabled" type="checkbox"> Enable back face</label>
+          </div>
+          <div class="profile-actions"><label>Editing face<select id="layout-side"><option value="front">Front</option><option value="back">Back</option></select></label><button id="layout-add-template" type="button">Add ticket text</button><button id="layout-add-text" type="button">Add text</button></div>
+          <div class="layout-workspace">
+            <div><p class="muted">Drag an item to move it; drag its corner to resize. Dotted lines show the text-safe inset.</p><div id="layout-canvas"></div></div>
+            <div id="layout-item-controls">
+              <label>Selected item<select id="layout-item"></select></label>
+              <div class="fields layout-geometry">
+                <label>Left (%)<input id="item-x" type="number" min="0" max="100" step="0.1"></label>
+                <label>Top (%)<input id="item-y" type="number" min="0" max="100" step="0.1"></label>
+                <label>Width (%)<input id="item-width" type="number" min="2" max="100" step="0.1"></label>
+                <label>Height (%)<input id="item-height" type="number" min="2" max="100" step="0.1"></label>
+              </div>
+              <label id="item-font-label">Font size (pt)<input id="item-font" type="number" min="4" max="30" step="0.5"></label>
+              <div id="item-text-controls"><label>Text<textarea id="item-text"></textarea></label><div class="profile-actions"><label>Public field<select id="item-field"></select></label><button id="item-insert" type="button">Insert field</button></div></div>
+              <label id="item-fit-label">Image fit<select id="item-fit"><option value="contain">Fit inside</option><option value="cover">Fill and crop</option></select></label>
+              <div class="profile-actions"><button id="item-backward" type="button">Move behind</button><button id="item-forward" type="button">Move forward</button><button id="item-remove" type="button">Remove item</button></div>
+            </div>
+          </div>
+          <h4>Reusable graphics</h4>
+          <label>Import PNG, JPEG or WebP (up to 2 MB each; 4 MB total)<input id="graphic-upload" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"></label>
+          <div class="profile-actions"><label>Graphic<select id="graphic-select"></select></label><button id="graphic-add" type="button">Add graphic to face</button><button id="graphic-remove" type="button">Remove unused graphic</button></div>
+          <p id="layout-message" class="muted" role="status" aria-live="polite"></p>
+        </div>
         <button class="primary" type="submit">Save profile</button>
       </form>
     </section>
@@ -72,9 +106,10 @@
       <h3>Local data &amp; backups</h3><p id="backup-help">Keep a backup on another drive after each working session. Backups include the SQLite database and copied photos / invoices, with verification before success is reported.</p><p id="data-path" class="path"></p><p class="muted">Private exports include purchase prices and customer information. They are not public catalog exports and do not include attachment bytes. No information is sent to AI services.</p>
     </section>
   </main>
-  <dialog id="review-dialog"><h2>Confirm coin record</h2><p id="review-description"></p><pre id="review-flip"></pre><div id="review-pricing"></div><p class="muted">Confirm attribution yourself. Saving does not certify identification. A new stock number is permanent and never reused.</p><div class="form-actions"><button id="review-cancel">Keep editing</button><button id="review-confirm" class="primary">Confirm &amp; save</button></div></dialog>
+  <dialog id="review-dialog"><h2>Confirm coin record</h2><p id="review-description"></p><pre id="review-flip"></pre><div id="review-visual" class="ticket-previews" hidden></div><div id="review-pricing"></div><p class="muted">Confirm attribution yourself. Saving does not certify identification. A new stock number is permanent and never reused.</p><div class="form-actions"><button id="review-cancel">Keep editing</button><button id="review-confirm" class="primary">Confirm &amp; save</button></div></dialog>
   <dialog id="sale-dialog"><h2>Record completed sale</h2><p class="muted">Review carefully: completed sales are locked in version one. Price is the gross amount collected, before platform fees.</p><form id="sale-form"><div id="sale-fields" class="fields"></div><div id="sale-preview" class="pricing-card" aria-live="polite"></div><div class="form-actions"><button type="button" id="sale-cancel">Cancel</button><button type="submit" class="primary">Review sale</button></div></form></dialog>
   <dialog id="sale-confirm-dialog"><h2>Confirm completed sale</h2><p id="sale-confirm-description"></p><div class="form-actions"><button id="sale-confirm-cancel">Keep editing</button><button id="sale-confirm-save" class="primary">Confirm sale</button></div></dialog>
+  <div id="ticket-print-root" aria-hidden="true"></div>
   <script src="renderer.js"></script>
 </body>
 </html>

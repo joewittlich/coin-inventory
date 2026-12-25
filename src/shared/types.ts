@@ -52,10 +52,39 @@ export interface CustomField {
   public: boolean;
   options: string[];
 }
+export interface TicketGraphic {
+  id: string;
+  name: string;
+  dataUrl: string;
+}
+export interface TicketItemBase {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export type TicketItem =
+  | (TicketItemBase & { type: "template"; fontSize: number })
+  | (TicketItemBase & { type: "text"; text: string; fontSize: number })
+  | (TicketItemBase & { type: "image"; graphicId: string; fit: "contain" | "cover" });
+export interface TicketLayout {
+  enabled: boolean;
+  widthIn: number;
+  heightIn: number;
+  safeIn: number;
+  mode: "single" | "duplex" | "foldable";
+  paper: "letter" | "a4";
+  backEnabled: boolean;
+  graphics: TicketGraphic[];
+  front: TicketItem[];
+  back: TicketItem[];
+}
 export interface Profile {
   builtins: BuiltinField[];
   customFields: CustomField[];
   ticketTemplate: string | null;
+  ticketLayout?: TicketLayout | null;
 }
 export interface SaleInput {
   soldDate: string;
@@ -107,7 +136,7 @@ export interface CoinRecord {
   updatedAt: string;
 }
 export interface DeskDocument {
-  schemaVersion: 2;
+  schemaVersion: 3;
   settings: Settings;
   profile: Profile;
   coins: CoinRecord[];
@@ -115,7 +144,9 @@ export interface DeskDocument {
   nextCoinId: number;
   nextAttachmentId: number;
 }
-export type LegacyDeskDocument = Omit<DeskDocument, "schemaVersion" | "profile"> & { schemaVersion: 1 };
+export type LegacyDeskDocument =
+  | (Omit<DeskDocument, "schemaVersion" | "profile"> & { schemaVersion: 1 })
+  | (Omit<DeskDocument, "schemaVersion"> & { schemaVersion: 2 });
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export interface DeskAPI {
   snapshot(): Promise<Result<Snapshot>>;

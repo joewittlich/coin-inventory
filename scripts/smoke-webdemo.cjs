@@ -121,6 +121,98 @@ function serve() {
     assert.equal(await page.locator("#demo-banner").isVisible(), false);
     await page.emulateMedia({ media: "screen" });
 
+    await page.locator("#profile-nav").click();
+    await page.locator("#layout-enable").check();
+    await page.locator("#layout-add-text").click();
+    await page.locator(`#profile-custom .profile-row[data-id="${ids.number}"] [data-field="public"]`).check();
+    assert.equal(await page.locator(`#item-field option[value="${ids.number}"]`).count(), 1);
+    await page.locator(`#profile-custom .profile-row[data-id="${ids.number}"] [data-field="public"]`).uncheck();
+    await page.locator("#item-remove").click();
+    const item = page.locator("#layout-canvas .ticket-item.selected");
+    await item.scrollIntoViewIfNeeded();
+    const before = Number(await page.locator("#item-x").inputValue());
+    const box = await item.boundingBox();
+    await page.mouse.move(box.x + 30, box.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 45, box.y + 40, { steps: 4 });
+    await page.mouse.up();
+    assert.ok(Number(await page.locator("#item-x").inputValue()) > before);
+    const oldWidth = Number(await page.locator("#item-width").inputValue());
+    const handle = await page.locator("#layout-canvas .ticket-resize-handle").boundingBox();
+    await page.mouse.move(handle.x + 6, handle.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(handle.x - 10, handle.y - 10, { steps: 4 });
+    await page.mouse.up();
+    assert.ok(Number(await page.locator("#item-width").inputValue()) < oldWidth);
+    await page.locator("#graphic-upload").setInputFiles(png);
+    await page.locator("#graphic-select option").waitFor({ state: "attached" });
+    await page.locator("#layout-mode").selectOption("duplex");
+    await page.locator("#layout-side").selectOption("back");
+    await page.locator("#graphic-add").click();
+    await page.evaluate(() => { document.querySelector("#notification").textContent = ""; });
+    await page.locator('#profile-form button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelector("#notification").textContent === "Profile and ticket saved.");
+    await page.waitForFunction(() => document.body.getAttribute("aria-busy") === null);
+    assert.equal((await page.evaluate(() => window.desk.snapshot())).value.profile.ticketLayout.mode, "duplex");
+    await page.reload();
+    await page.locator("#inventory-rows button.coin-link").first().click();
+    await page.locator("#flip-visual-preview .ticket-face").first().waitFor();
+    assert.equal(await page.locator("#flip-visual-preview .ticket-face").count(), 2);
+    assert.match(await page.locator('#flip-visual-preview [data-side="front"]').textContent(), /Sold: Crispus \/ Cabinet A/);
+    assert.equal(await page.locator('#flip-visual-preview [data-side="back"] img').count(), 1);
+    assert.deepEqual((await page.evaluate(() => window.desk.snapshot())).value.coins[0], soldBefore);
+
+    await page.evaluate(() => { window.print = () => {}; });
+    await page.locator("#print-flip").click();
+    await page.waitForFunction(() => document.body.classList.contains("printing-visual"));
+    await page.emulateMedia({ media: "print" });
+    const dimensions = await page.locator("#ticket-print-root .ticket-face").first().evaluate(element => {
+      const rect = element.getBoundingClientRect(); return { width: rect.width, height: rect.height };
+    });
+    assert.ok(Math.abs(dimensions.width - 168) < 0.1 && Math.abs(dimensions.height - 168) < 0.1);
+    const positions = await page.locator("#ticket-print-root .ticket-face").evaluateAll(elements => elements.map(element => {
+      const face = element.getBoundingClientRect(), parent = element.parentElement.getBoundingClientRect();
+      return { x: face.left - parent.left, y: face.top - parent.top };
+    }));
+    assert.deepEqual(positions[0], positions[1]);
+    assert.equal((await page.pdf({ preferCSSPageSize: true })).toString("latin1").match(/\/Type\s*\/Page\b/g)?.length, 2);
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    await page.emulateMedia({ media: "screen" });
+    await page.locator("#profile-nav").click();
+    await page.locator("#layout-mode").selectOption("foldable");
+    await page.locator("#layout-paper").selectOption("a4");
+    await page.evaluate(() => { document.querySelector("#notification").textContent = ""; });
+    await page.locator('#profile-form button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelector("#notification").textContent === "Profile and ticket saved.");
+    await page.waitForFunction(() => document.body.getAttribute("aria-busy") === null);
+    assert.equal((await page.evaluate(() => window.desk.snapshot())).value.profile.ticketLayout.mode, "foldable");
+    await page.locator("#inventory-nav").click();
+    await page.locator("#inventory-rows button.coin-link").first().click();
+    await page.locator("#print-flip").click();
+    await page.waitForFunction(() => document.body.classList.contains("printing-visual"));
+    await page.emulateMedia({ media: "print" });
+    assert.equal(await page.locator("#ticket-print-root .foldable .ticket-face").count(), 2);
+    const paper = await page.locator("#ticket-print-root .ticket-print-page").evaluate(element => {
+      const rect = element.getBoundingClientRect(); return { width: rect.width, height: rect.height };
+    });
+    assert.ok(Math.abs(paper.width - 210 / 25.4 * 96) < 0.1 && Math.abs(paper.height - 297 / 25.4 * 96) < 0.1);
+    assert.equal((await page.pdf({ preferCSSPageSize: true })).toString("latin1").match(/\/Type\s*\/Page\b/g)?.length, 1);
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    await page.emulateMedia({ media: "screen" });
+
+    await page.locator("#profile-nav").click();
+    await page.locator("#layout-side").selectOption("front");
+    await page.locator("#layout-add-text").click();
+    await page.locator("#item-text").fill("A".repeat(1000));
+    await page.evaluate(() => { document.querySelector("#notification").textContent = ""; });
+    await page.locator('#profile-form button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelector("#notification").textContent === "Profile and ticket saved.");
+    await page.locator("#inventory-nav").click();
+    await page.locator("#inventory-rows button.coin-link").first().click();
+    await page.locator("#print-flip").click();
+    await page.getByText("Ticket text does not fit its box.", { exact: false }).waitFor();
+    assert.equal(await page.locator("#ticket-print-root .ticket-face").count(), 0);
+
     const reloaded = page.waitForEvent("load");
     page.once("dialog", dialog => dialog.accept());
     await page.locator("#demo-reset").click();
@@ -130,7 +222,7 @@ function serve() {
     await page.waitForFunction(() => document.querySelector("#inventory-rows")?.children.length === 2);
 
     assert.deepEqual(errors, []);
-    console.log("Webdemo smoke passed: intake, pricing, photo, reload persistence, sale, reset, sample data (no console errors).");
+    console.log("Webdemo smoke passed: inventory, sale, visual editor, graphics, duplex/foldable printing, overflow, reset (no console errors).");
   } finally {
     if (browser) await browser.close();
     server.close();

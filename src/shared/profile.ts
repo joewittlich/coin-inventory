@@ -1,5 +1,6 @@
 import { CoinInput, CustomField, CustomFieldType, Profile, SERIES } from "./types";
 import { flipFor, text } from "./domain";
+import { validateTicketLayout, validateTicketTemplate } from "./ticket-layout";
 
 export interface FieldDefinition {
   name: string;
@@ -97,8 +98,10 @@ export function validateProfile(value: unknown, previous?: Profile): Profile {
       data.ticketTemplate.length > 10000 || !data.ticketTemplate.trim()))
     throw new Error("Ticket template must be nonempty text of at most 10,000 characters.");
   const ticketTemplate = data.ticketTemplate;
-  const profile = { builtins, customFields, ticketTemplate };
+  const profile: Profile = { builtins, customFields, ticketTemplate, ticketLayout: null };
   if (ticketTemplate !== null) validateTemplate(ticketTemplate, profile);
+  if (data.ticketLayout !== undefined && data.ticketLayout !== null)
+    profile.ticketLayout = validateTicketLayout(data.ticketLayout, ticketFields(profile).map(field => field.id));
   return profile;
 }
 
@@ -112,12 +115,7 @@ export function ticketFields(profile: Profile): { id: string; label: string }[] 
 }
 
 function validateTemplate(template: string, profile: Profile): void {
-  const allowed = new Set(ticketFields(profile).map(field => field.id));
-  for (const match of template.matchAll(/\{\{([^{}]+)\}\}/g)) {
-    if (!allowed.has(match[1] ?? "")) throw new Error(`Unknown or private ticket field: ${match[1]}.`);
-  }
-  if (template.replace(/\{\{[^{}]+\}\}/g, "").includes("{{") || template.replace(/\{\{[^{}]+\}\}/g, "").includes("}}"))
-    throw new Error("Invalid ticket field placeholder.");
+  validateTicketTemplate(template, ticketFields(profile).map(field => field.id));
 }
 
 export function validateCustomValues(value: unknown, profile: Profile, existing: Record<string, string> = {}): Record<string, string> {
@@ -142,8 +140,12 @@ export function validateCustomValues(value: unknown, profile: Profile, existing:
 
 export function profileFlip(coin: CoinInput & { stockNumber?: string }, profile: Profile): string {
   if (profile.ticketTemplate === null) return flipFor(coin);
-  validateTemplate(profile.ticketTemplate, profile);
-  return profile.ticketTemplate.replace(/\{\{([^{}]+)\}\}/g, (_match, id: string) => {
+  return renderTicketTemplate(profile.ticketTemplate, coin, profile);
+}
+
+export function renderTicketTemplate(template: string, coin: CoinInput & { stockNumber?: string }, profile: Profile): string {
+  validateTemplate(template, profile);
+  return template.replace(/\{\{([^{}]+)\}\}/g, (_match, id: string) => {
     const value = id.startsWith("custom-") ? coin.customValues?.[id] : coin[id as keyof typeof coin];
     return typeof value === "string" && value.trim() ? value.trim().replace(/[\r\n]+/g, " ") : "?";
   });
