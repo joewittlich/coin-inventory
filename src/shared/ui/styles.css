@@ -141,7 +141,7 @@ dialog::backdrop { background: #14281c88; }
   :root[data-theme="dark"] button,
   :root[data-theme="dark"] input,
   :root[data-theme="dark"] select,
-  :root[data-theme="dark"] textarea { background: #1b2a23; color: #f2f0e7; border-color: #607466; }
+  :root[data-theme="dark"] textarea { background: #1b2a23; color: #f2f0e7; border-color: #7a9180; }
   :root[data-theme="dark"] input::placeholder,
   :root[data-theme="dark"] textarea::placeholder { color: #b8c6ba; opacity: 1; }
   :root[data-theme="dark"] button:hover { background: #344a3c; }
