@@ -87,6 +87,10 @@ semver and tar with patched releases. Revalidate packaging when updating the too
 
 ## Dealer workflow
 
+Use **Dark mode** in the sidebar to switch the interface between light and dark.
+The choice is saved locally on this computer or in this browser; it is not part
+of an inventory backup. Ticket previews and printing stay on a white background.
+
 1. Configure a currency, default platform, percentage fee and fixed fee in
    **Platform & settings**. Only currencies with two decimal places are supported.
    Currency becomes locked once stock exists; no currency conversion is performed.

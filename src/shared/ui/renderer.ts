@@ -431,7 +431,25 @@ async function renderAttachments(): Promise<void> {
 function canLeave(): boolean {
   return !dirty || window.confirm(currentView === "profile" ? "Discard unsaved profile changes?" : "Discard unsaved coin changes?");
 }
+
+function setupTheme(): void {
+  const toggle = el<HTMLButtonElement>("theme-toggle");
+  const apply = (dark: boolean) => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    toggle.setAttribute("aria-pressed", String(dark));
+  };
+  try { apply(localStorage.getItem("coin-dealer-theme") === "dark"); }
+  catch { apply(false); notify("Unable to load the appearance preference; using light mode.", true); }
+  toggle.addEventListener("click", () => {
+    const dark = toggle.getAttribute("aria-pressed") !== "true";
+    apply(dark);
+    try { localStorage.setItem("coin-dealer-theme", dark ? "dark" : "light"); }
+    catch { notify("Unable to save the appearance preference; it may be lost when the app closes.", true); }
+  });
+}
+
 export function startRenderer(): void {
+setupTheme();
 designer = new TicketDesigner({
   profile: () => profileDraft,
   coin: () => state.coins[0] ?? blankCoin(),
