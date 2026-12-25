@@ -5,6 +5,35 @@ for Windows. Linux support is planned for a later release; macOS is not supporte
 No account, server, subscription, AI API key, or internet connection is needed to use it.
 The existing accession workbook and companion enrichment workflow are untouched.
 
+## Install on Windows
+
+If no published release appears on the
+[Releases page](https://github.com/joewittlich/coin-inventory/releases), an
+installer is not publicly available yet. You can try the
+[browser demo](https://joewittlich.github.io/coin-inventory/) in the meantime;
+its data is separate from the desktop app.
+
+1. On a Windows computer, open the
+   [Releases page](https://github.com/joewittlich/coin-inventory/releases) and
+   select the latest published release.
+2. Under **Assets**, download the Windows installer ending in `.exe`. Do not
+   download the source-code files.
+3. Open your Downloads folder, double-click the installer, and follow any
+   on-screen instructions.
+4. Open **Coin Dealer Desk** from the Windows Start menu. No Node.js, terminal,
+   account, or internet connection is needed to run the installed app.
+5. Set up your currency and default selling platform under **Platform & settings**,
+   then add your first coin. Use **Back up** regularly, preferably to another drive.
+
+The installer is not currently code-signed, so Windows may display a security
+warning. Download it only from the official Releases page; if you are unsure
+about a warning or file, do not run it and contact the maintainer.
+
+Before installing an update, create a backup and close the app. Then download and
+run the newer installer from the Releases page. See
+[Local storage, backup and recovery](#local-storage-backup-and-recovery) for
+backup and restore instructions.
+
 ## Live demo (webdemo)
 
 A browser-only demo of the dealer workflow runs on GitHub Pages:
@@ -16,74 +45,6 @@ for a hosted web app. Demo limitations: data is stored in one browser and is los
 site data is cleared; there is no verified backup ("Download data copy" gives JSON
 only, without attachment bytes); photos and invoices stay in the browser; use one
 tab at a time.
-
-## Setup
-
-1. Install Node.js 24 or newer and npm.
-2. Open a terminal in the repository directory.
-3. Install the project dependencies:
-
-   ```powershell
-   npm install
-   ```
-
-4. Start the desktop app:
-
-   ```powershell
-   npm start
-   ```
-
-`npm start` compiles the TypeScript and UI files, then launches Electron using
-temporary development output in `dist`. The app stores its local database and
-attachments in Electron's per-user application-data directory.
-
-If npm reports that dependency install scripts are blocked, review and approve
-the Electron, esbuild and electron-winstaller scripts using your npm version's
-install-script controls. For npm 12:
-
-```powershell
-npm install-scripts approve electron esbuild electron-winstaller
-npm rebuild electron esbuild electron-winstaller
-```
-
-## Run and build
-
-Requires Node.js 24 or newer and npm. From this directory:
-
-```powershell
-npm install
-npm start
-```
-
-If npm reports blocked dependency install scripts, review and approve the Electron,
-esbuild and electron-winstaller scripts using your npm version's install-script controls.
-For npm 12, after reviewing those packages:
-
-```powershell
-npm install-scripts approve electron esbuild electron-winstaller
-npm rebuild electron esbuild electron-winstaller
-```
-
-```powershell
-npm test
-npm run test:desktop
-npm run package
-npm run dist
-npm run test:webdemo
-```
-
-`npm run build:webdemo` builds the browser demo into `dist-webdemo/`; `npm run test:webdemo`
-runs its headless browser smoke test. Merges to `main` that touch the webdemo build deploy it
-to GitHub Pages via `.github/workflows/pages.yml` (one-time repo setting: Settings -> Pages ->
-Source: GitHub Actions).
-
-`package` produces an unpacked application in `release`. `dist` builds the Windows
-NSIS installer. Linux AppImage packaging is planned for a later release; macOS is
-not supported. Validate each build on the platform it targets. Distribution to other
-people should use code signing (not configured here); unsigned apps may trigger
-operating-system warnings.
-The manifest overrides vulnerable transitive build-tool versions of minimatch,
-semver and tar with patched releases. Revalidate packaging when updating the toolchain.
 
 ## Dealer workflow
 
@@ -236,6 +197,52 @@ allocate stock numbers, overwrite authoritative attribution, expose customer /
 purchase records by default, or silently save model output. Provider choice
 (including a low-cost DeepSeek offering) should be verified against current model
 availability, pricing, privacy and image support when that phase begins.
+
+## Developer setup and build
+
+To run from source, install Node.js 24 or newer and npm. Open a terminal in the
+repository directory and run:
+
+```powershell
+npm install
+npm start
+```
+
+`npm start` compiles the TypeScript and UI files, then launches Electron using
+development output in `dist`. The app stores its local database and attachments
+in Electron's per-user application-data directory.
+
+If npm reports blocked dependency install scripts, review and approve the Electron,
+esbuild and electron-winstaller scripts using your npm version's install-script controls.
+For npm 12, after reviewing those packages:
+
+```powershell
+npm install-scripts approve electron esbuild electron-winstaller
+npm rebuild electron esbuild electron-winstaller
+```
+
+Build and test commands:
+
+```powershell
+npm test
+npm run test:desktop
+npm run test:webdemo
+npm run package
+npm run dist
+```
+
+`npm run build:webdemo` builds the browser demo into `dist-webdemo/`; `npm run test:webdemo`
+runs its headless browser smoke test. Merges to `main` that touch the webdemo build deploy it
+to GitHub Pages via `.github/workflows/pages.yml` (one-time repo setting: Settings -> Pages ->
+Source: GitHub Actions).
+
+`package` produces an unpacked application in `release`. `dist` builds the Windows
+NSIS installer. Linux AppImage packaging is planned for a later release; macOS is
+not supported. Validate each build on the platform it targets. Distribution to other
+people should use code signing (not configured here); unsigned apps may trigger
+operating-system warnings. The manifest overrides vulnerable transitive build-tool
+versions of minimatch, semver and tar with patched releases. Revalidate packaging when
+updating the toolchain.
 
 Tests exercise pricing boundaries, validation, permanent IDs, lifecycle and sale
 locking, attachment validation, verified backup recovery, and an actual Electron
