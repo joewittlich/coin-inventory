@@ -756,17 +756,27 @@ click("return-cancel", () => el<HTMLDialogElement>("return-dialog").close());
 el("return-form").addEventListener("submit", event => {
   event.preventDefault();
   void run(async () => {
-    if (!selected?.sale) throw new Error("No completed sale to return.");
-    const form = new FormData(el<HTMLFormElement>("return-form"));
-    const returnedDate = form.get("returnedDate");
-    const reason = form.get("reason");
-    if (typeof returnedDate !== "string" || typeof reason !== "string") throw new Error("Complete the return details.");
-    const input = { returnedDate, reason, refund: amount(form.get("refund"), "Refund"),
-      feesRecovered: amount(form.get("feesRecovered"), "Fees recovered"), returnCosts: amount(form.get("returnCosts"), "Return costs") };
-    if (!window.confirm(`Return ${selected.stockNumber} to stock? Refund: ${currency(input.refund)}. The sale and return will be retained.`)) return;
-    const coin = unwrap(await window.desk.returnSale(selected.id, input));
-    el<HTMLDialogElement>("return-dialog").close();
-    await refresh(); await edit(coin); notify(`${coin.stockNumber} returned to stock.`);
+    el("return-fields").querySelector('[role="alert"]')?.remove();
+    try {
+      if (!selected?.sale) throw new Error("No completed sale to return.");
+      const form = new FormData(el<HTMLFormElement>("return-form"));
+      const returnedDate = form.get("returnedDate");
+      const reason = form.get("reason");
+      if (typeof returnedDate !== "string" || typeof reason !== "string") throw new Error("Complete the return details.");
+      const input = { returnedDate, reason, refund: amount(form.get("refund"), "Refund"),
+        feesRecovered: amount(form.get("feesRecovered"), "Fees recovered"), returnCosts: amount(form.get("returnCosts"), "Return costs") };
+      if (!window.confirm(`Return ${selected.stockNumber} to stock? Refund: ${currency(input.refund)}. The sale and return will be retained.`)) return;
+      const coin = unwrap(await window.desk.returnSale(selected.id, input));
+      el<HTMLDialogElement>("return-dialog").close();
+      await refresh(); await edit(coin); notify(`${coin.stockNumber} returned to stock.`);
+    } catch (error) {
+      if (!el<HTMLDialogElement>("return-dialog").open) throw error;
+      const alert = document.createElement("p");
+      alert.className = "error";
+      alert.setAttribute("role", "alert");
+      alert.textContent = error instanceof Error ? error.message : String(error);
+      el("return-fields").append(alert);
+    }
   });
 });
 click("sale-cancel", () => el<HTMLDialogElement>("sale-dialog").close());
