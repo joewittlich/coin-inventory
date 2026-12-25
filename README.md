@@ -297,8 +297,9 @@ updating the toolchain.
 Use Conventional Commit messages (`fix:`, `feat:`, and `feat!:` or a
 `BREAKING CHANGE:` footer) on changes merged to `main`. Release Please proposes
 a version and changelog in a release pull request, updating both npm manifests.
-The initial version baseline is `0.1.0`; older non-conventional commits do not
-necessarily appear in release notes. Review and merge the release PR to create
+The first release is configured as `0.1.0`. Older non-conventional commits do not
+necessarily appear in generated notes; use the [initial release overview](docs/initial-release-notes.md)
+to prepare them. Review and merge the release PR to create
 a **draft** GitHub release. The same workflow tests and builds its Windows
 installer and uploads checksums and assets. Review the draft and publish it
 manually; the demo is deployed separately by the Pages workflow.
@@ -311,8 +312,22 @@ before merging; use a suitably scoped GitHub App token if automatic PR checks
 are required. The installer job is explicitly in the release workflow and does
 not rely on a bot-created tag event. If the build or upload fails, rerun the
 failed workflow, or manually dispatch Release with the existing draft tag.
-Manual dispatch without a tag builds an artifact only. The first release requires
-a qualifying conventional commit after the configured bootstrap commit.
+Manual dispatch without a tag builds an artifact only.
+
+For the first release:
+
+1. Merge this preparation branch with a qualifying conventional commit, for
+   example `feat: prepare initial Windows release`. If squashing, use that format
+   for the squash commit; a documentation-only `docs:` commit will not trigger a release.
+2. Check that the generated release PR proposes `0.1.0`. Before merging it,
+   copy the initial release overview starting with its first paragraph (not its
+   title) into both the generated changelog and the release PR description,
+   replacing the generated notes below the `0.1.0` heading in each. Preserve the
+   generated version headings and the `---` delimiter lines in the PR description
+   so Release Please can identify the release. Edit after its final automatic update.
+3. Merge the release PR, check that the workflow builds and attaches the installer
+   and checksum, then review and publish the draft release. Do not publish a draft
+   whose installer build or upload failed.
 
 Tests exercise pricing boundaries, validation, permanent IDs, lifecycle and sale
 locking, attachment validation, verified backup recovery, and an actual Electron

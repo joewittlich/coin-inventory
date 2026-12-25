@@ -1,5 +1,6 @@
 {
   "release-type": "node",
+  "initial-version": "0.1.0",
   "bootstrap-sha": "465a542b80104ea2cbc943f37c63b079a5f805e5",
   "include-component-in-tag": false,
   "draft": true,
