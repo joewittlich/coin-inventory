@@ -1,6 +1,7 @@
 import { costOf, feeFor, listingPrice, validateCoin, validateSale, validateSettings } from "../domain";
 import { BUILTIN_FIELDS, profileFlip, ticketFields, validateCustomValues, validateProfile } from "../profile";
 import { GraphicValidationCache } from "../ticket-layout";
+import { WHATNOT_COINS } from "../platform-presets";
 import { Coin, CoinInput, CustomFieldType, DeskAPI, Profile, Result, SaleInput, Snapshot } from "../types";
 import { TicketDesigner } from "./ticket-designer";
 import { assertPrintReady, createPrintPages, ticketFace } from "./ticket-render";
@@ -58,9 +59,10 @@ function formValues(formId: string, monetary: string[]): Record<string, unknown>
   const value: Record<string, unknown> = Object.fromEntries(data);
   for (const name of monetary) value[name] = amount(data.get(name), name);
   value.feeBps = amount(data.get("feeBps"), "Fee percentage");
+  value.processingBps = amount(data.get("processingBps"), "Processing percentage");
   return value;
 }
-const coinMoney = ["purchasePrice", "buyerPremium", "shipping", "tax", "desiredNet", "fixedFee"];
+const coinMoney = ["purchasePrice", "buyerPremium", "shipping", "tax", "desiredNet", "fixedFee", "buyerShipping", "buyerTax"];
 function coinValue(): CoinInput {
   const form = new FormData(el<HTMLFormElement>("coin-form"));
   const customValues = { ...(selected?.customValues ?? {}) };
@@ -74,19 +76,56 @@ function coinValue(): CoinInput {
   return validateCoin({ ...(selected ?? blankCoin()), ...formValues("coin-form", coinMoney),
     customValues: validateCustomValues(customValues, state.profile, selected?.customValues) });
 }
-function saleValue(): SaleInput { return validateSale(formValues("sale-form", ["grossPrice", "fixedFee", "otherCosts"])); }
+function saleValue(): SaleInput { return validateSale(formValues("sale-form", ["grossPrice", "fixedFee", "otherCosts", "buyerShipping", "buyerTax"])); }
 
 interface Field {
   name: string; label: string; type?: "date" | "money" | "percent" | "textarea"; options?: readonly string[]; required?: boolean; wide?: boolean;
 }
 const pricingFields: Field[] = BUILTIN_FIELDS.filter(field => field.group === "pricing");
+const processingField: Field = { name: "processingBps", label: "Payment processing fee (%)", type: "percent" };
+const buyerTotalFields: Field[] = [
+  { name: "buyerShipping", label: "Buyer-paid shipping (fee basis)", type: "money" },
+  { name: "buyerTax", label: "Buyer-paid tax (fee basis)", type: "money" }
+];
 const saleFields: Field[] = [
   { name: "soldDate", label: "Sale date *", type: "date", required: true }, { name: "grossPrice", label: "Actual gross price sold", type: "money" },
   { name: "platform", label: "Actual sale platform *", required: true }, { name: "feeBps", label: "Actual platform fee (%)", type: "percent" },
-  { name: "fixedFee", label: "Fixed platform fee", type: "money" }, { name: "otherCosts", label: "Other sale costs (shipping, etc.)", type: "money" },
+  processingField, { name: "fixedFee", label: "Fixed platform fee", type: "money" }, ...buyerTotalFields,
+  { name: "otherCosts", label: "Other sale costs (shipping, etc.)", type: "money" },
   { name: "customerName", label: "Customer name (optional)" }, { name: "customerContact", label: "Contact / address (optional)", type: "textarea" },
   { name: "notes", label: "Private sale notes", type: "textarea", wide: true }
 ];
+
+function calculatedFee(gross: number, values: { feeBps: number; fixedFee: number; processingBps?: number; buyerShipping?: number; buyerTax?: number }): number {
+  return feeFor(gross, values.feeBps, values.fixedFee, values.processingBps, values.buyerShipping, values.buyerTax);
+}
+
+function feeDetails(values: { feeBps: number; fixedFee: number; processingBps?: number; buyerShipping?: number; buyerTax?: number }): string {
+  return `Commission: ${(values.feeBps / 100).toFixed(2)}% | Processing: ${((values.processingBps ?? 0) / 100).toFixed(2)}% | Fixed: ${currency(values.fixedFee)}\nBuyer-paid shipping: ${currency(values.buyerShipping ?? 0)} | Buyer-paid tax: ${currency(values.buyerTax ?? 0)}`;
+}
+
+function suggestedPrice(coin: CoinInput): number {
+  return listingPrice(coin.desiredNet, coin.feeBps, coin.fixedFee, coin.processingBps, coin.buyerShipping, coin.buyerTax);
+}
+
+function applyPlatformPreset(selectId: string, formId: string): void {
+  const choice = el<HTMLSelectElement>(selectId);
+  if (!choice.value) return;
+  if (choice.value !== "whatnot") throw new Error("Unknown platform preset.");
+  const currencyCode = formId === "settings-form"
+    ? el<HTMLFormElement>(formId).querySelector<HTMLInputElement>('[name="currency"]')?.value.trim().toUpperCase()
+    : state.settings.currency;
+  if (currencyCode !== "USD") { choice.value = ""; throw new Error("The Whatnot preset applies to U.S. dollar sales only."); }
+  const form = el<HTMLFormElement>(formId);
+  for (const [name, value] of Object.entries(WHATNOT_COINS)) {
+    const control = form.querySelector<HTMLInputElement>(`[name="${name}"]`);
+    if (!control) throw new Error(`Missing platform field: ${name}`);
+    control.value = typeof value === "number" ? (value / 100).toFixed(2) : value;
+  }
+  choice.value = "";
+  if (formId === "coin-form") { dirty = true; preview(); }
+  if (formId === "sale-form") salePreview();
+}
 
 function fields(container: string, definitions: Field[], values: object): void {
   const target = el(container);
@@ -279,8 +318,8 @@ function renderFlipPreview(textId: string, visualId: string, coin: CoinInput & {
   }
 }
 function pricingText(coin: CoinInput): string {
-  const gross = listingPrice(coin.desiredNet, coin.feeBps, coin.fixedFee);
-  const fee = feeFor(gross, coin.feeBps, coin.fixedFee);
+  const gross = suggestedPrice(coin);
+  const fee = calculatedFee(gross, coin);
   return `Suggested listing: ${currency(gross)}\nEstimated fee: ${currency(fee)} | Net: ${currency(gross - fee)}\nAll-in purchase cost: ${currency(costOf(coin))}\nTarget profit: ${currency(gross - fee - costOf(coin))}`;
 }
 function preview(): void {
@@ -298,7 +337,7 @@ function preview(): void {
 function salePreview(): void {
   try {
     const sale = saleValue();
-    const fee = feeFor(sale.grossPrice, sale.feeBps, sale.fixedFee);
+    const fee = calculatedFee(sale.grossPrice, sale);
     el("sale-preview").textContent = `Fee: ${currency(fee)} | Net: ${currency(sale.grossPrice - fee - sale.otherCosts)}\nRealized profit: ${currency(sale.grossPrice - fee - sale.otherCosts - (selected ? costOf(selected) : 0))}`;
   } catch (error) { el("sale-preview").textContent = error instanceof Error ? error.message : String(error); }
 }
@@ -355,9 +394,9 @@ function renderInventory(): void {
     nameCell.append(button, desc); tr.append(nameCell);
     const statusCell = document.createElement("td"); const badge = document.createElement("span");
     badge.textContent = coin.status; badge.className = `badge${coin.status === "Sold" ? " sold" : ""}`; statusCell.append(badge); tr.append(statusCell);
-    const gross = listingPrice(coin.desiredNet, coin.feeBps, coin.fixedFee);
+    const gross = suggestedPrice(coin);
     for (const value of [currency(costOf(coin)), coin.sale ? currency(coin.sale.grossPrice) + " sold" : currency(gross),
-      currency((coin.sale ? coin.sale.net : gross - feeFor(gross, coin.feeBps, coin.fixedFee)) - costOf(coin))]) {
+      currency((coin.sale ? coin.sale.net : gross - calculatedFee(gross, coin)) - costOf(coin))]) {
       const td = document.createElement("td"); td.textContent = value; tr.append(td);
     }
     rows.append(tr);
@@ -369,7 +408,8 @@ function blankCoin(): CoinInput {
     name: "", title: "", series: "misc", confidence: "?", dateStruck: "", mint: "", mintmark: "", obverse: "", reverse: "",
     diameter: "", weight: "", dieAxis: "", denomination: "", catalogRef: "", notes: "", source: "", auctionLot: "",
     acquiredDate: today(), receivedDate: "", status: "Purchased", purchasePrice: 0, buyerPremium: 0, shipping: 0, tax: 0,
-    desiredNet: 0, platform: state.settings.platform, feeBps: state.settings.feeBps, fixedFee: state.settings.fixedFee
+    desiredNet: 0, platform: state.settings.platform, feeBps: state.settings.feeBps, fixedFee: state.settings.fixedFee,
+    processingBps: state.settings.processingBps ?? 0, buyerShipping: 0, buyerTax: 0
   };
 }
 async function edit(coin: Coin | null): Promise<void> {
@@ -384,7 +424,8 @@ async function edit(coin: Coin | null): Promise<void> {
   fields("coin-fields", configured.filter(f => f.group === "coin"), value);
   appendCustomFields(value);
   fields("purchase-fields", configured.filter(f => f.group === "purchase").map(f => f.name === "status" && coin?.status === "Sold" ? { ...f, options: ["Sold"] } : f), value);
-  fields("pricing-fields", configured.filter(f => f.group === "pricing"), value);
+  fields("pricing-fields", [...configured.filter(f => f.group === "pricing"), processingField, ...buyerTotalFields], value);
+  el<HTMLSelectElement>("coin-platform-preset").value = "";
   const locked = coin?.status === "Sold";
   for (const input of el("coin-form").querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")) input.disabled = locked;
   el("save-coin").hidden = locked;
@@ -401,7 +442,7 @@ async function edit(coin: Coin | null): Promise<void> {
     saleDetail.replaceChildren();
     const heading = document.createElement("h3"); heading.textContent = "Completed sale";
     const details = document.createElement("p"); details.className = "path";
-    details.textContent = `${coin.sale.soldDate} / ${coin.sale.platform}\nSold: ${currency(coin.sale.grossPrice)} | Fee: ${currency(coin.sale.fee)}\nOther costs: ${currency(coin.sale.otherCosts)} | Net: ${currency(coin.sale.net)}\nRealized profit: ${currency(coin.sale.net - costOf(coin))}\nCustomer: ${coin.sale.customerName || "Not recorded"}\n${coin.sale.customerContact}\n${coin.sale.notes}`;
+    details.textContent = `${coin.sale.soldDate} / ${coin.sale.platform}\nSold: ${currency(coin.sale.grossPrice)} | Fee: ${currency(coin.sale.fee)}\n${feeDetails(coin.sale)}\nOther costs: ${currency(coin.sale.otherCosts)} | Net: ${currency(coin.sale.net)}\nRealized profit: ${currency(coin.sale.net - costOf(coin))}\nCustomer: ${coin.sale.customerName || "Not recorded"}\n${coin.sale.customerContact}\n${coin.sale.notes}`;
     saleDetail.append(heading, details);
   }
   await renderAttachments();
@@ -473,7 +514,8 @@ click("profile-nav", () => {
 click("settings-nav", () => {
   if (!canLeave()) return;
   dirty = false;
-  fields("settings-fields", [{ name: "currency", label: "Currency code (two-decimal currencies, e.g. USD)", required: true }, ...pricingFields.filter(f => f.name !== "desiredNet")], state.settings);
+  fields("settings-fields", [{ name: "currency", label: "Currency code (two-decimal currencies, e.g. USD)", required: true }, ...pricingFields.filter(f => f.name !== "desiredNet"), processingField], state.settings);
+  el<HTMLSelectElement>("settings-platform-preset").value = "";
   show("settings");
 });
 el("profile-form").addEventListener("input", () => {
@@ -481,6 +523,9 @@ el("profile-form").addEventListener("input", () => {
   readProfileDraft();
   updateTicketEditor();
 });
+for (const [selectId, formId] of [["settings-platform-preset", "settings-form"], ["coin-platform-preset", "coin-form"], ["sale-platform-preset", "sale-form"]] as const) {
+  el<HTMLSelectElement>(selectId).addEventListener("change", () => { void run(() => applyPlatformPreset(selectId, formId)); });
+}
 el("profile-form").addEventListener("change", () => {
   dirty = true;
   readProfileDraft();
@@ -583,8 +628,9 @@ click("sell-btn", () => {
   if (dirty) throw new Error("Save your coin changes before recording a sale.");
   if (!selected) throw new Error("Select a saved coin.");
   fields("sale-fields", saleFields, {
-    soldDate: today(), grossPrice: listingPrice(selected.desiredNet, selected.feeBps, selected.fixedFee),
+    soldDate: today(), grossPrice: suggestedPrice(selected),
     platform: selected.platform, feeBps: selected.feeBps, fixedFee: selected.fixedFee, otherCosts: 0,
+    processingBps: selected.processingBps ?? 0, buyerShipping: selected.buyerShipping ?? 0, buyerTax: selected.buyerTax ?? 0,
     customerName: "", customerContact: "", notes: ""
   });
   salePreview(); el<HTMLDialogElement>("sale-dialog").showModal();
@@ -596,8 +642,8 @@ el("sale-form").addEventListener("submit", event => {
   void run(() => {
     pendingSale = saleValue();
     if (!selected) throw new Error("Select a saved coin.");
-    const fee = feeFor(pendingSale.grossPrice, pendingSale.feeBps, pendingSale.fixedFee);
-    el("sale-confirm-description").textContent = `${selected.stockNumber} / ${pendingSale.soldDate}\nGross: ${currency(pendingSale.grossPrice)} | Fee: ${currency(fee)}\nNet after other costs: ${currency(pendingSale.grossPrice - fee - pendingSale.otherCosts)}\nCustomer: ${pendingSale.customerName || "Not recorded"}\nThis marks the coin Sold and locks its record.`;
+    const fee = calculatedFee(pendingSale.grossPrice, pendingSale);
+    el("sale-confirm-description").textContent = `${selected.stockNumber} / ${pendingSale.soldDate}\nGross: ${currency(pendingSale.grossPrice)} | Fee: ${currency(fee)}\n${feeDetails(pendingSale)}\nNet after other costs: ${currency(pendingSale.grossPrice - fee - pendingSale.otherCosts)}\nCustomer: ${pendingSale.customerName || "Not recorded"}\nThis marks the coin Sold and locks its record.`;
     el<HTMLDialogElement>("sale-confirm-dialog").showModal();
   });
 });

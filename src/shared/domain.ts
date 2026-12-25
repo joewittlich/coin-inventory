@@ -39,7 +39,25 @@ export function validateSettings(value: unknown): Settings {
   if (!supported.includes(currency)) throw new Error("Unsupported currency code.");
   if (new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits !== 2)
     throw new Error("Version one supports currencies with two decimal places only.");
-  return { currency, platform: text(r.platform, "Platform", true), feeBps: bps(r.feeBps), fixedFee: money(r.fixedFee, "Fixed fee") };
+  const feeBps = bps(r.feeBps);
+  const processingBps = r.processingBps === undefined ? 0 : bps(r.processingBps);
+  validateCombinedRates(feeBps, processingBps);
+  return { currency, platform: text(r.platform, "Platform", true), feeBps, fixedFee: money(r.fixedFee, "Fixed fee"),
+    ...(r.processingBps === undefined ? {} : { processingBps }) };
+}
+
+function validateCombinedRates(commission: number, processing: number): void {
+  if (commission + processing >= 10000) throw new Error("Combined fee percentages must be less than 100%.");
+}
+
+function extraFees(r: Record<string, unknown>, commission: number): { processingBps?: number; buyerShipping?: number; buyerTax?: number } {
+  const processingBps = r.processingBps === undefined ? 0 : bps(r.processingBps);
+  validateCombinedRates(commission, processingBps);
+  return {
+    ...(r.processingBps === undefined ? {} : { processingBps }),
+    ...(r.buyerShipping === undefined ? {} : { buyerShipping: money(r.buyerShipping, "Buyer-paid shipping") }),
+    ...(r.buyerTax === undefined ? {} : { buyerTax: money(r.buyerTax, "Buyer-paid tax") })
+  };
 }
 
 export function validateCoin(value: unknown): CoinInput {
@@ -81,6 +99,7 @@ export function validateCoin(value: unknown): CoinInput {
     purchasePrice: money(r.purchasePrice, "Hammer / purchase price"), buyerPremium: money(r.buyerPremium, "Buyer premium"),
     shipping: money(r.shipping, "Shipping"), tax: money(r.tax, "Tax"), desiredNet: money(r.desiredNet, "Desired net proceeds"),
     platform: text(r.platform, "Platform", true), feeBps: bps(r.feeBps), fixedFee: money(r.fixedFee, "Fixed fee"),
+    ...extraFees(r, bps(r.feeBps)),
     customValues
   };
 }
@@ -90,27 +109,29 @@ export function validateSale(value: unknown): SaleInput {
   return {
     soldDate: date(r.soldDate, "Sale date", true), grossPrice: money(r.grossPrice, "Sold price"),
     feeBps: bps(r.feeBps), fixedFee: money(r.fixedFee, "Fixed fee"), otherCosts: money(r.otherCosts, "Other sale costs"),
+    ...extraFees(r, bps(r.feeBps)),
     platform: text(r.platform, "Sale platform", true), customerName: text(r.customerName, "Customer name"),
     customerContact: text(r.customerContact, "Customer contact"), notes: text(r.notes, "Sale notes")
   };
 }
 
-export function feeFor(gross: number, feeBps: number, fixedFee: number): number {
-  return Number((BigInt(gross) * BigInt(feeBps) + 5000n) / 10000n) + fixedFee;
+export function feeFor(gross: number, feeBps: number, fixedFee: number, processingBps = 0, buyerShipping = 0, buyerTax = 0): number {
+  const commission = (BigInt(gross) * BigInt(feeBps) + 5000n) / 10000n;
+  const processing = (BigInt(gross + buyerShipping + buyerTax) * BigInt(processingBps) + 5000n) / 10000n;
+  return Number(commission + processing) + fixedFee;
 }
 
-export function listingPrice(desiredNet: number, feeBps: number, fixedFee: number): number {
-  money(desiredNet, "Desired net"); bps(feeBps); money(fixedFee, "Fixed fee");
-  // Find the first cent that meets the target using the same rounded fee as a sale.
-  let low = 0;
-  const denominator = BigInt(10000 - feeBps);
-  let high = Number((BigInt(desiredNet + fixedFee + 1) * 10000n + denominator - 1n) / denominator);
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    if (mid - feeFor(mid, feeBps, fixedFee) >= desiredNet) high = mid;
-    else low = mid + 1;
-  }
-  return low;
+export function listingPrice(desiredNet: number, feeBps: number, fixedFee: number, processingBps = 0, buyerShipping = 0, buyerTax = 0): number {
+  money(desiredNet, "Desired net"); bps(feeBps); bps(processingBps); money(fixedFee, "Fixed fee");
+  money(buyerShipping, "Buyer-paid shipping"); money(buyerTax, "Buyer-paid tax");
+  validateCombinedRates(feeBps, processingBps);
+  const denominator = BigInt(10000 - feeBps - processingBps);
+  // Two independent rounding errors can improve net by at most one cent.
+  // Scan from that lower bound because net is not necessarily monotonic.
+  const numerator = BigInt(desiredNet + fixedFee - 1) * 10000n + BigInt(buyerShipping + buyerTax) * BigInt(processingBps);
+  let gross = numerator > 0n ? Number((numerator + denominator - 1n) / denominator) : 0;
+  while (gross - feeFor(gross, feeBps, fixedFee, processingBps, buyerShipping, buyerTax) < desiredNet) gross++;
+  return gross;
 }
 
 export function costOf(coin: Pick<CoinInput, "purchasePrice" | "buyerPremium" | "shipping" | "tax">): number {

@@ -46,6 +46,14 @@ site data is cleared; there is no verified backup ("Download data copy" gives JS
 only, without attachment bytes); photos and invoices stay in the browser; use one
 tab at a time.
 
+**Load sample data** adds 32 fictional inventory records, including purchased,
+received, listed and sold examples, without changing your platform settings.
+The 30 newer Roman examples include a public auction comparison in each coin's
+private notes; purchase and sale transactions are fictional. Comparisons are
+from [Heritage Showcase 61667, November 8, 2026](https://www.coinarchives.com/a/results.php?search=Heritage+61667&s=0&upcoming=0&results=100);
+condition and realized prices vary. Sample prices are in USD, so the demo must
+be set to USD before loading them. Loading again adds another set of records.
+
 ## Dealer workflow
 
 Use **Dark mode** in the sidebar to switch the interface between light and dark.
@@ -77,11 +85,23 @@ of an inventory backup. Ticket previews and printing stay on a white background.
    the coin **Sold**, saves actual net proceeds and shows realized profit.
 7. Create a backup after each working session, preferably on another drive.
 
-The configured percentage applies to the entered gross price. Fees are rounded
-half-up to the nearest cent, then the fixed fee is added. The listing calculation
-uses the identical rounding rule. If a marketplace charges fees on buyer shipping,
-tax or a different base, reflect that in the gross price / fee inputs or use the
-appropriate effective fee. This is an estimate, not marketplace integration.
+The commission percentage applies to the item price; the separate processing
+percentage applies to the item price plus the entered buyer-paid shipping and
+tax. These buyer-paid amounts are used only as a fee basis, not seller revenue.
+Each percentage fee is rounded half-up to the nearest cent, then the fixed fee
+is added. The listing calculation uses the same rounding rule.
+
+The optional **Whatnot - U.S. coins, standard tier** preset sets 4% commission,
+2.9% processing and $0.30 per transaction. Apply it in settings for new coins,
+or separately to an individual coin or sale; the values remain editable.
+Enter estimated buyer-paid shipping and tax for a listing, and actual amounts
+for a sale. Whatnot's rates vary by seller tier and applicable category, and
+promotions or fees can change; consult its [fee schedule](https://help.whatnot.com/hc/en-us/articles/4847069165965-Whatnot-seller-fees)
+and [eligible coin categories](https://help.whatnot.com/hc/en-us/articles/14477076380941-Reduced-commission-on-Coins-Money).
+This is an estimate, not a Whatnot integration or a guarantee of settlement
+accuracy. Actual rounding, taxes on fees, promotions, and bundled orders can
+differ. The app records one coin per sale and does not allocate per-transaction
+fees across bundles; adjust amounts manually for such orders.
 Other sale costs reduce realized net and profit; they are not included in the
 pre-sale net target. Actual sale proceeds may be negative if fees exceed the price.
 This is inventory bookkeeping, not tax or accounting advice.

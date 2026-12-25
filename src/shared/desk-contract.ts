@@ -106,6 +106,21 @@ export function runDeskContract(label: string, create: () => Promise<ContractHar
     } finally { await harness.cleanup(); }
   });
 
+  t("separate processing and buyer charges persist on completed sales", async () => {
+    let harness = await create();
+    try {
+      const desk = harness.desk;
+      const coin = await desk.saveCoin(null, { ...sample(), feeBps: 400, processingBps: 290,
+        buyerShipping: 499, buyerTax: 85, fixedFee: 30 });
+      const sold = await desk.sellCoin(coin.id, { ...SALE, grossPrice: 1000, feeBps: 400,
+        processingBps: 290, buyerShipping: 499, buyerTax: 85, fixedFee: 30, otherCosts: 0 });
+      assert.equal(sold.sale?.fee, 116);
+      assert.equal(sold.sale?.net, 884);
+      harness = await harness.reopen();
+      assert.deepEqual(await harness.desk.coin(coin.id), sold);
+    } finally { await harness.cleanup(); }
+  });
+
   t("profile and custom values survive edits, sales and restarts without changing sold records", async () => {
     let harness = await create();
     try {

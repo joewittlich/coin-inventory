@@ -4,7 +4,7 @@ import { ATTACHMENT_KINDS, AttachmentKind, Coin, CoinInput, Sale, SaleInput, Set
 // Single source of the desk's business rules. The desktop SQLite store and the
 // webdemo IndexedDB desk both delegate here so product and demo cannot drift.
 
-export const DESK_SCHEMA_VERSION = 3 as const;
+export const DESK_SCHEMA_VERSION = 4 as const;
 export const DEFAULT_SETTINGS: Settings = { currency: "USD", platform: "Direct sale", feeBps: 0, fixedFee: 0 };
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
@@ -39,7 +39,7 @@ export function assertSaleDateAfterReceipt(coin: Pick<Coin, "receivedDate">, sal
 }
 
 export function buildSale(input: SaleInput): Sale {
-  const fee = feeFor(input.grossPrice, input.feeBps, input.fixedFee);
+  const fee = feeFor(input.grossPrice, input.feeBps, input.fixedFee, input.processingBps, input.buyerShipping, input.buyerTax);
   return { ...input, fee, net: input.grossPrice - fee - input.otherCosts };
 }
 

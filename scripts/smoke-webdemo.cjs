@@ -107,6 +107,24 @@ function serve() {
     await unavailable.getByText("Unable to save the appearance preference", { exact: false }).waitFor();
     await unavailableContext.close();
 
+    const currencyContext = await browser.newContext();
+    const currencyPage = await currencyContext.newPage();
+    await currencyPage.goto(url);
+    await currencyPage.locator("#settings-nav").click();
+    await currencyPage.locator('#settings-form [name="currency"]').fill("GBP");
+    await currencyPage.locator("#settings-platform-preset").selectOption("whatnot");
+    await currencyPage.getByText("The Whatnot preset applies to U.S. dollar sales only.").waitFor();
+    await currencyPage.locator('#settings-form button[type="submit"]').click();
+    await currencyPage.getByText("Default platform settings saved.", { exact: false }).waitFor();
+    const currencyAlert = currencyPage.waitForEvent("dialog").then(async warning => {
+      assert.match(warning.message(), /Sample prices are in USD/);
+      await warning.accept();
+    });
+    await currencyPage.locator("#demo-sample").click();
+    await currencyAlert;
+    assert.equal((await currencyPage.evaluate(() => window.desk.snapshot())).value.coins.length, 0);
+    await currencyContext.close();
+
     const context = await browser.newContext();
     const page = await context.newPage();
     const errors = [];
@@ -187,7 +205,11 @@ function serve() {
     await page.locator('[name="receivedDate"]').fill(await page.locator('[name="acquiredDate"]').inputValue());
     await page.locator('[name="purchasePrice"]').fill("100.00");
     await page.locator('[name="desiredNet"]').fill("180.00");
+    await page.locator("#coin-platform-preset").selectOption("whatnot");
+    assert.equal(await page.locator('#coin-form [name="feeBps"]').inputValue(), "4.00");
+    assert.equal(await page.locator('#coin-form [name="processingBps"]').inputValue(), "2.90");
     await page.locator('[name="feeBps"]').fill("12.50");
+    await page.locator('#coin-form [name="processingBps"]').fill("0.00");
     await page.locator('[name="fixedFee"]').fill("0.30");
     assert.equal(await page.locator('[name="mintmark"]').count(), 0);
     assert.equal(await page.getByLabel("Issuer", { exact: true }).count(), 1);
@@ -219,11 +241,16 @@ function serve() {
     await page.locator("#inventory-rows button.coin-link").first().click();
     await page.locator("#sell-btn").click();
     await page.locator('#sale-form [name="grossPrice"]').fill("200.00");
+    await page.locator("#sale-platform-preset").selectOption("whatnot");
+    await page.locator('#sale-form [name="buyerShipping"]').fill("4.99");
+    await page.locator('#sale-form [name="buyerTax"]').fill("0.85");
+    assert.match(await page.locator("#sale-preview").textContent(), /\$14\.27/);
     await page.locator('#sale-form [name="customerName"]').fill("Test buyer");
     await page.locator('#sale-form button[type="submit"]').click();
     await page.locator("#sale-confirm-save").click();
     await page.locator("#sale-detail").waitFor({ state: "visible" });
     assert.ok((await page.locator("#sale-detail").textContent()).includes("Test buyer"));
+    assert.equal(await page.locator("#coin-platform-preset").isDisabled(), true);
     const soldBefore = (await page.evaluate(() => window.desk.snapshot())).value.coins[0];
     await page.locator("#profile-nav").click();
     await page.locator("#ticket-template").fill(`Sold: {{name}} / {{${ids.text}}}`);
@@ -339,8 +366,27 @@ function serve() {
     await page.locator("#demo-reset").click();
     await reloaded;
     await page.waitForFunction(() => document.querySelector("#inventory-rows")?.children.length === 0);
+    await page.locator("#settings-nav").click();
+    await page.locator("#settings-platform-preset").selectOption("whatnot");
+    assert.equal(await page.locator('#settings-form [name="feeBps"]').inputValue(), "4.00");
+    assert.equal(await page.locator('#settings-form [name="processingBps"]').inputValue(), "2.90");
+    await page.locator('#settings-form [name="platform"]').fill("My platform");
+    await page.locator('#settings-form button[type="submit"]').click();
+    await page.getByText("Default platform settings saved.", { exact: false }).waitFor();
+    const settingsBefore = (await page.evaluate(() => window.desk.snapshot())).value.settings;
+    await page.locator("#inventory-nav").click();
     await page.locator("#demo-sample").click();
-    await page.waitForFunction(() => document.querySelector("#inventory-rows")?.children.length === 2);
+    await page.waitForFunction(() => document.querySelector("#inventory-rows")?.children.length === 32);
+    let sample = (await page.evaluate(() => window.desk.snapshot())).value;
+    assert.deepEqual(sample.settings, settingsBefore);
+    assert.deepEqual(new Set(sample.coins.map(coin => coin.status)), new Set(["Purchased", "Received", "Listed", "Sold"]));
+    assert.equal(sample.coins.filter(coin => coin.sale).length, 7);
+    assert.equal(sample.coins.filter(coin => coin.notes.includes("Heritage Showcase 61667")).length, 30);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector("#inventory-rows")?.children.length === 32);
+    sample = (await page.evaluate(() => window.desk.snapshot())).value;
+    assert.deepEqual(sample.settings, settingsBefore);
+    assert.equal(sample.coins.filter(coin => coin.sale).length, 7);
 
     assert.deepEqual(errors, []);
     console.log("Webdemo smoke passed: theme, inventory, sale, visual editor, graphics, printing, overflow, reset (no console errors).");

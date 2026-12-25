@@ -28,7 +28,7 @@ export class Store {
     try {
       this.db.exec("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (version !== 0 && version !== 1 && version !== 2 && version !== 3) throw new Error("This database requires a newer version of Coin Dealer Desk.");
+      if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4) throw new Error("This database requires a newer version of Coin Dealer Desk.");
       this.db.exec("BEGIN IMMEDIATE");
       try {
         this.db.exec(`
@@ -48,7 +48,7 @@ export class Store {
           this.db.prepare("INSERT OR IGNORE INTO profile(id,data) VALUES(1,?)").run(JSON.stringify(defaultProfile()));
         }
         if (version === 2) this.profile();
-        this.db.exec("PRAGMA user_version=3; COMMIT;");
+        this.db.exec("PRAGMA user_version=4; COMMIT;");
       } catch (error) {
         this.db.exec("ROLLBACK");
         throw error;
