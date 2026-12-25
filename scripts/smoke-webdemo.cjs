@@ -29,6 +29,55 @@ function serve() {
   let browser;
   try {
     browser = await chromium.launch();
+    const png = path.join(folder, "photo.png");
+    writeFileSync(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
+    const designerContext = await browser.newContext();
+    const designer = await designerContext.newPage();
+    await designer.goto(url);
+    await designer.locator("#profile-nav").click();
+    await designer.locator("#layout-enable").check();
+    await designer.locator("#layout-width").fill("3");
+    assert.equal(await designer.locator("#profile-form").evaluate(form => form.checkValidity()), false);
+    await designer.locator("#layout-enable").uncheck();
+    assert.equal(await designer.locator("#layout-width").isDisabled(), true);
+    assert.equal(await designer.locator("#profile-form").evaluate(form => form.checkValidity()), true);
+    await designer.locator("#layout-enable").check();
+    assert.equal(await designer.locator("#layout-width").isDisabled(), false);
+    assert.equal(await designer.locator("#profile-form").evaluate(form => form.checkValidity()), false);
+    designer.once("dialog", dialog => dialog.accept());
+    await designer.locator("#inventory-nav").click();
+    await designer.locator("#profile-nav").click();
+    assert.equal(await designer.locator("#layout-width").isDisabled(), true);
+    await designer.locator('#profile-form button[type="submit"]').click();
+    await designer.getByText("Profile and ticket saved.").waitFor();
+
+    await designer.locator("#layout-enable").check();
+    await designer.locator("#item-x").fill("101");
+    await designer.locator("#item-remove").click();
+    assert.equal(await designer.locator("#item-x").isDisabled(), true);
+    assert.equal(await designer.locator("#profile-form").evaluate(form => form.checkValidity()), true);
+    await designer.evaluate(() => { document.querySelector("#notification").textContent = ""; });
+    await designer.locator('#profile-form button[type="submit"]').click();
+    await designer.getByText("Profile and ticket saved.").waitFor();
+    await designer.locator("#graphic-upload").setInputFiles(png);
+    await designer.locator("#graphic-select option").waitFor({ state: "attached" });
+    await designer.locator("#layout-add-text").click();
+    assert.equal(await designer.locator("#item-x").isDisabled(), false);
+    await designer.locator("#item-font").fill("2");
+    const textId = await designer.locator("#layout-item").inputValue();
+    await designer.locator("#graphic-add").click();
+    assert.equal(await designer.locator("#item-font").isDisabled(), true);
+    await designer.locator("#layout-item").selectOption(textId);
+    assert.equal(await designer.locator("#item-font").isDisabled(), false);
+    assert.equal(await designer.locator("#profile-form").evaluate(form => form.checkValidity()), false);
+    await designer.locator("#item-remove").click();
+    assert.equal(await designer.locator("#item-font").isDisabled(), true);
+    assert.equal(await designer.locator("#profile-form").evaluate(form => form.checkValidity()), true);
+    await designer.evaluate(() => { document.querySelector("#notification").textContent = ""; });
+    await designer.locator('#profile-form button[type="submit"]').click();
+    await designer.getByText("Profile and ticket saved.").waitFor();
+    await designerContext.close();
+
     const context = await browser.newContext();
     const page = await context.newPage();
     const errors = [];
@@ -84,8 +133,6 @@ function serve() {
     await page.locator("#stock-label").filter({ hasText: "CD-0001" }).waitFor();
     assert.ok((await page.locator("#pricing-preview").textContent()).includes("$206.06"));
 
-    const png = path.join(folder, "photo.png");
-    writeFileSync(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
     const chooserPromise = page.waitForEvent("filechooser");
     await page.locator('[data-kind="obverse"]').click();
     const chooser = await chooserPromise;

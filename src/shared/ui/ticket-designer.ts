@@ -23,6 +23,10 @@ function select(id: string): HTMLSelectElement { return node<HTMLSelectElement>(
 function textArea(id: string): HTMLTextAreaElement { return node<HTMLTextAreaElement>(id); }
 function percent(value: number): string { return String(Math.round(value * 1000) / 10); }
 function round(value: number): number { return Math.round(value * 10000) / 10000; }
+function disableControls(id: string, disabled: boolean): void {
+  for (const control of node<HTMLElement>(id).querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>("input, select, textarea, button"))
+    control.disabled = disabled;
+}
 
 export class TicketDesigner {
   private side: Side = "front";
@@ -194,6 +198,7 @@ export class TicketDesigner {
     const layout = this.hooks.profile().ticketLayout;
     input("layout-enable").checked = layout?.enabled ?? false;
     node<HTMLElement>("layout-controls").hidden = !layout?.enabled;
+    disableControls("layout-controls", !layout?.enabled);
     if (!layout?.enabled) return;
     input("layout-width").value = String(layout.widthIn);
     input("layout-height").value = String(layout.heightIn);
@@ -218,12 +223,16 @@ export class TicketDesigner {
     itemSelect.value = this.selectedId;
     const selected = this.item();
     node<HTMLElement>("layout-item-controls").hidden = !selected;
+    disableControls("layout-item-controls", !selected);
     if (selected) {
       this.syncGeometry(selected);
       const text = selected.type === "text";
       node<HTMLElement>("item-text-controls").hidden = !text;
       node<HTMLElement>("item-fit-label").hidden = selected.type !== "image";
       node<HTMLElement>("item-font-label").hidden = selected.type === "image";
+      disableControls("item-text-controls", !text);
+      disableControls("item-fit-label", selected.type !== "image");
+      disableControls("item-font-label", selected.type === "image");
       if (selected.type !== "image") input("item-font").value = String(selected.fontSize);
       if (selected.type === "text") textArea("item-text").value = selected.text;
       if (selected.type === "image") select("item-fit").value = selected.fit;
